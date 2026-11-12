@@ -109,3 +109,27 @@ def test_bad_doors_are_refused(door: Door) -> None:
 def test_bad_air_is_refused() -> None:
     with pytest.raises(ValueError):
         Air(pressure_mpa=0.5, bore_mm=10, rod_mm=12).check()
+
+
+def test_retracted_options_when_only_the_stroke_is_known() -> None:
+    from inou_part_design.door_cylinder import retracted_options, suggest_retracted
+
+    door = Door(radius_mm=300, open_deg=90)
+    options = retracted_options(door, stroke_mm=350)
+    assert options
+    best = suggest_retracted(options)
+    assert best is not None
+    # The suggestion really is a pivot where the cylinder spans closed to open.
+    a = analyse(door, best.pivot)
+    assert a.works
+    assert a.closed_mm == pytest.approx(best.retracted_mm)
+    assert a.stroke_mm == pytest.approx(350)
+    assert best.min_transmission_deg == max(o.min_transmission_deg for o in options)
+    assert all(o.retracted_mm >= 350 for o in options)
+
+
+def test_no_retracted_option_when_the_stroke_is_too_long() -> None:
+    from inou_part_design.door_cylinder import retracted_options
+
+    # The attachment moves 300 * sqrt(2) = 424 mm; a 500 mm stroke cannot be used end to end.
+    assert retracted_options(Door(radius_mm=300, open_deg=90), stroke_mm=500) == []

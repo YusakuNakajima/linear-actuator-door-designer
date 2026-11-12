@@ -276,3 +276,54 @@ def forces(analysis: Analysis, torque_nm: float, air: Air) -> Forces:
 
 def _wrap_deg(a: float) -> float:
     return (a + 180.0) % 360.0 - 180.0
+
+
+@dataclass(frozen=True)
+class RetractedOption:
+    retracted_mm: float
+    pivot: Point
+    min_transmission_deg: float
+
+
+def retracted_options(
+    door: Door, stroke_mm: float, opening: Opening = "extend", step_mm: float = 2.0
+) -> list[RetractedOption]:
+    """ストロークだけ決まっているとき、使える「縮めたときのピン間」を並べる。
+
+    縮めピン間ごとに ``pivots_for`` の支点を試し、死点を通らないもののうち伝達角の
+    最小が大きい方を残す。短い方の端は、ストローク S より長く、かつ2つの円が交わる
+    限り（取付点の動く距離 d に対して (d − S) / 2）。長い方は回転半径とストロークの
+    和の4倍まで見る。実際の縮めピン間は S ＋ 本体の長さ（カタログ）なので、ここで
+    出す範囲は幾何の上で使える範囲にすぎない。
+    """
+    door.check()
+    if not stroke_mm > 0 or not step_mm > 0:
+        raise ValueError("ストロークと刻みは 0 より大きくしてください")
+    travel = attachment(door, door.open_deg).minus(attachment(door, 0.0)).length_mm()
+    if stroke_mm > travel:
+        return []
+    # 縮めたピン間はストロークより長い（ロッドが縮み切って本体に収まる長さ＋本体）。
+    low = max((travel - stroke_mm) / 2, stroke_mm)
+    high = low + 4 * (door.radius_mm + stroke_mm)
+    out: list[RetractedOption] = []
+    length = low
+    while length <= high:
+        best: RetractedOption | None = None
+        for p in pivots_for(door, Cylinder(retracted_mm=length, stroke_mm=stroke_mm), opening):
+            try:
+                a = analyse(door, p, opening, steps=60)
+            except ValueError:
+                continue
+            if a.works and (best is None or a.min_transmission_deg > best.min_transmission_deg):
+                best = RetractedOption(length, p, a.min_transmission_deg)
+        if best:
+            out.append(best)
+        length += step_mm
+    return out
+
+
+def suggest_retracted(options: list[RetractedOption]) -> RetractedOption | None:
+    """伝達角の最小が最も大きいもの（同じなら短い方）。"""
+    if not options:
+        return None
+    return max(options, key=lambda o: (round(o.min_transmission_deg, 3), -o.retracted_mm))

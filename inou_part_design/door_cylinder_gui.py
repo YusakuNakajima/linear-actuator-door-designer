@@ -14,6 +14,7 @@ import math
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
+from typing import Literal
 
 from .door_cylinder import (
     Air,
@@ -26,6 +27,8 @@ from .door_cylinder import (
     attachment,
     forces,
     pivots_for,
+    retracted_options,
+    suggest_retracted,
 )
 
 # 最初に入っている値は図を出すための例で、実測でも推奨でもない。
@@ -42,8 +45,11 @@ EXAMPLE = {
 # 縮めたときのピン間とロッド径はその文書に無いので、SMC のカタログを見て入れる。
 PREVIOUS_PART = {"bore": "32", "stroke": "350"}
 
-PLAN_W, PLAN_H = 620, 460
-PLOT_W, PLOT_H = 620, 170
+Anchor = Literal["nw", "n", "ne", "w", "center", "e", "sw", "s", "se"]
+
+PLAN_W, PLAN_H = 620, 540
+LEGEND_PX = 104  # 図の上に凡例を置く高さ
+PLOT_W, PLOT_H = 620, 140
 
 DISCLAIMER = (
     "設計の補助です。平面のピン機構として幾何と静的な力だけを出しています。"
@@ -75,6 +81,7 @@ class App:
         self.solution = tk.IntVar(value=0)
         self.angle = tk.DoubleVar(value=0.0)
         self.analysis: Analysis | None = None
+        self.suggested_retracted: float | None = None
         self._view: tuple[float, float, float] | None = None  # scale, cx, cy
         self._dragging = False
 
@@ -170,7 +177,7 @@ class App:
         self.angle_label.grid(row=2, column=0, sticky="w")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
-        self.result = tk.Text(right, width=80, height=15, wrap="word")
+        self.result = tk.Text(right, width=80, height=13, wrap="word")
         self.result.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
         right.rowconfigure(0, weight=1)
         right.columnconfigure(0, weight=1)
@@ -201,15 +208,41 @@ class App:
             return Point(
                 _number(self.text("px"), "支点 x"), _number(self.text("py"), "支点 y")
             ), notes
+        stroke = _number(self.text("stroke"), "ストローク")
+        travel = attachment(door, door.open_deg).minus(attachment(door, 0.0)).length_mm()
+        if not self.text("retracted").strip():
+            # 縮めピン間がまだ分からない（カタログを見る前）。止めずに、使える範囲を言い、
+            # 伝達角が最もよくなる長さで仮に描く。
+            options = retracted_options(door, stroke, opening)
+            best = suggest_retracted(options)
+            if best is None:
+                raise ValueError(
+                    f"ストローク {stroke:g} mm は、取付点が閉から開まで動く距離 {travel:.1f} mm "
+                    "より長いので、両端を閉・開に合わせられません。"
+                )
+            self.suggested_retracted = best.retracted_mm
+            low, high = options[0].retracted_mm, options[-1].retracted_mm
+            notes += [
+                "縮めたときのピン間が空欄です。図は仮に "
+                f"{best.retracted_mm:.0f} mm（伝達角の最小が最も大きい"
+                f" {best.min_transmission_deg:.1f}°"
+                "になる長さ）で描いています。",
+                f"このストロークで支点が見つかる縮めピン間：{low:.0f}〜{high:.0f} mm"
+                "（長いほど伝達角は小さくなる傾向）。",
+                "実際の値を入れてください：クレビスのピン中心から、ロッド先ナックルのピン中心まで、"
+                "縮め切ったときの長さ（カタログの寸法から足し合わせるか、実物で測る）。",
+            ]
+            return best.pivot, notes
         cyl = Cylinder(
             retracted_mm=_number(self.text("retracted"), "縮めたときのピン間"),
-            stroke_mm=_number(self.text("stroke"), "ストローク"),
+            stroke_mm=stroke,
         )
         found = pivots_for(door, cyl, opening)
         if not found:
             raise ValueError(
                 "このシリンダでは、閉と開の取付点にちょうど届く支点がありません"
-                "（ストロークが取付点の動く距離に足りない、またはピン間が短すぎる）。"
+                f"（ストロークが取付点の動く距離 {travel:.1f} mm より長い、"
+                "またはピン間が短すぎる）。"
             )
         works = [analyse(door, p, opening).works for p in found]
         notes.append(
@@ -227,6 +260,7 @@ class App:
     def update(self) -> None:
         lines: list[str] = []
         self.analysis = None
+        self.suggested_retracted = None
         try:
             door = self.door()
             opening: Opening = "extend" if self.opening.get() == "extend" else "retract"
@@ -315,19 +349,22 @@ class App:
         xs.append(door_len * c)
         ys.append(door_len * s_)
         w, h = max(xs) - min(xs), max(ys) - min(ys)
-        scale = 0.8 * min(PLAN_W / max(w, 1.0), PLAN_H / max(h, 1.0))
+        # 縁に寸法線とラベルの分（左右 70 px、上下 45 px）を空ける。
+        scale = min((PLAN_W - 140) / max(w, 1.0), (PLAN_H - LEGEND_PX - 90) / max(h, 1.0))
         self._view = (scale, (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2)
         return self._view
 
     def _to_canvas(self, p: Point) -> tuple[float, float]:
         assert self._view is not None
         scale, cx, cy = self._view
-        return PLAN_W / 2 + (p.x_mm - cx) * scale, PLAN_H / 2 - (p.y_mm - cy) * scale
+        mid_y = LEGEND_PX + (PLAN_H - LEGEND_PX) / 2
+        return PLAN_W / 2 + (p.x_mm - cx) * scale, mid_y - (p.y_mm - cy) * scale
 
     def _to_world(self, x: float, y: float) -> Point:
         assert self._view is not None
         scale, cx, cy = self._view
-        return Point(cx + (x - PLAN_W / 2) / scale, cy - (y - PLAN_H / 2) / scale)
+        mid_y = LEGEND_PX + (PLAN_H - LEGEND_PX) / 2
+        return Point(cx + (x - PLAN_W / 2) / scale, cy - (y - mid_y) / scale)
 
     def draw(self) -> None:
         self.plan.delete("all")
@@ -377,19 +414,21 @@ class App:
         line(*self._to_canvas(a.pivot), *self._to_canvas(body_end), fill=colour, width=12)
         line(*self._to_canvas(body_end), *self._to_canvas(at), fill="#555", width=3)
 
+        self.draw_dimensions(a, angle, length)
+
         for p, r, fill in ((hinge, 6, "black"), (a.pivot, 6, colour), (at, 4, "#2a6fdb")):
             x, y = self._to_canvas(p)
             c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline="")
         hx, hy = self._to_canvas(hinge)
         c.create_text(hx + 8, hy + 12, text="蝶番", anchor="w")
         px, py = self._to_canvas(a.pivot)
-        c.create_text(px + 10, py, text="支点", anchor="w")
+        c.create_text(px + 10, py + 12, text="支点", anchor="w")
         c.create_text(
+            PLAN_W - 8,
             8,
-            PLAN_H - 8,
-            anchor="sw",
+            anchor="ne",
             fill="#777",
-            text="上から見た図。+x：閉じた扉の向き、+y：扉が開く側",
+            text="上から見た図\n+x：閉じた扉の向き\n+y：扉が開く側",
         )
 
         arm = at.x_mm * uy - at.y_mm * ux
@@ -397,6 +436,169 @@ class App:
             text=f"開き角 {angle:.1f}°：ピン間 {length:.1f} mm、腕 {arm:.1f} mm"
         )
         self.draw_plot(a, angle)
+
+    # ---- dimensions ------------------------------------------------------------------
+
+    def _label(self, x: float, y: float, text: str, colour: str, anchor: Anchor = "center") -> None:
+        """A label on a white patch, so it stays readable over the lines."""
+        c = self.plan
+        item = c.create_text(x, y, text=text, fill=colour, anchor=anchor, tags="dim")
+        box = c.bbox(item)
+        if box:
+            patch = c.create_rectangle(
+                box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1, fill="white", outline=""
+            )
+            c.tag_lower(patch, item)
+
+    def _dimension(self, p1: Point, p2: Point, shift_px: float, text: str, colour: str) -> None:
+        """A dimension line between ``p1`` and ``p2``, moved ``shift_px`` to one side."""
+        c = self.plan
+        x1, y1 = self._to_canvas(p1)
+        x2, y2 = self._to_canvas(p2)
+        d = math.hypot(x2 - x1, y2 - y1)
+        if d < 1:
+            return
+        nx, ny = -(y2 - y1) / d * shift_px, (x2 - x1) / d * shift_px
+        if shift_px:
+            for x, y in ((x1, y1), (x2, y2)):
+                c.create_line(x, y, x + nx * 1.15, y + ny * 1.15, fill=colour, dash=(1, 2))
+        c.create_line(
+            x1 + nx, y1 + ny, x2 + nx, y2 + ny, fill=colour, arrow="both", arrowshape=(7, 8, 3)
+        )
+        # ずらした寸法線の上に置く（白地なので線が文字を消さない）。r だけは扉の線と
+        # 離すために、さらに外へ。
+        out = 1.0 if abs(shift_px) > 30 or not shift_px else 1.6
+        self._label((x1 + x2) / 2 + nx * out, (y1 + y2) / 2 + ny * out, text, colour)
+
+    def _retracted_text(self) -> str:
+        if self.suggested_retracted is not None:
+            return f"（空欄。仮に {self.suggested_retracted:.0f}）"
+        return self.text("retracted")
+
+    def draw_dimensions(self, a: Analysis, angle: float, length_mm: float) -> None:
+        """入れた数値と出た長さを、図のどこの寸法かが分かるように描く。"""
+        c = self.plan
+        door = a.door
+        hinge = Point(0, 0)
+        given, found = "#1b7f3b", "#b35c00"  # 入れた値は緑、出た値は橙
+
+        # r：蝶番から取付点まで、閉じた扉に沿って（扉の内側へずらす）。
+        self._dimension(
+            hinge, Point(door.radius_mm, 0), 22, f"r（回転半径）= {door.radius_mm:g} mm", given
+        )
+        # e：扉から取付点まで、扉に直角に。
+        closed_at = attachment(door, 0)
+        if door.offset_mm:
+            self._dimension(
+                Point(door.radius_mm, 0), closed_at, 0, f"e = {door.offset_mm:g} mm", given
+            )
+        # θ：開き角の円弧。
+        hx, hy = self._to_canvas(hinge)
+        scale = self._view[0] if self._view else 1.0
+        rad = max(28.0, door.radius_mm * scale * 0.35)
+        c.create_arc(
+            hx - rad,
+            hy - rad,
+            hx + rad,
+            hy + rad,
+            start=0,
+            extent=door.open_deg,
+            style="arc",
+            outline=given,
+        )
+        mid = math.radians(door.open_deg / 2)
+        self._label(
+            hx + (rad + 14) * math.cos(mid),
+            hy - (rad + 14) * math.sin(mid),
+            f"θ（開き角）= {door.open_deg:g}°",
+            given,
+            anchor="w",
+        )
+        # 支点の x・y：蝶番からの距離。支点を入れたときは入れた値、シリンダから決めたときは出た値。
+        pivot_colour = given if self.mode.get() == "pivot" else found
+        corner = Point(a.pivot.x_mm, 0)
+        # 寸法線は支点から外へ 34 px 離し、シリンダの線と重ならないようにする。
+        sx = 1.0 if a.pivot.x_mm >= 0 else -1.0
+        if abs(a.pivot.x_mm) > 1e-9:
+            self._dimension(
+                Point(0, a.pivot.y_mm),
+                a.pivot,
+                34 * sx * (1 if a.pivot.y_mm < 0 else -1),
+                f"支点 x = {a.pivot.x_mm:.0f} mm",
+                pivot_colour,
+            )
+            c.create_line(
+                *self._to_canvas(hinge),
+                *self._to_canvas(Point(0, a.pivot.y_mm)),
+                fill=pivot_colour,
+                dash=(1, 2),
+            )
+        if abs(a.pivot.y_mm) > 1e-9:
+            self._dimension(
+                corner,
+                a.pivot,
+                34 * sx * (-1 if a.pivot.y_mm < 0 else 1),
+                f"支点 y = {a.pivot.y_mm:.0f} mm",
+                pivot_colour,
+            )
+
+        # 閉と開のときのシリンダ（ピン間）。
+        # ラベルは線の取付点の側に置く：閉と開の取付点は離れているので、2本の線が
+        # ほぼ重なっても（首振りが小さくても）ラベルは重ならない。
+        for at_deg, name in ((0.0, "閉"), (door.open_deg, "開")):
+            end = attachment(door, at_deg)
+            c.create_line(*self._to_canvas(a.pivot), *self._to_canvas(end), fill=found, dash=(5, 3))
+            ex, ey = self._to_canvas(end)
+            px_, py_ = self._to_canvas(a.pivot)
+            d = math.hypot(px_ - ex, py_ - ey) or 1.0
+            ux_, uy_ = (px_ - ex) / d, (py_ - ey) / d
+            # 蝶番から離れる側へ、線に直角に。
+            nx_, ny_ = -uy_, ux_
+            if (ex + nx_ - hx) ** 2 + (ey + ny_ - hy) ** 2 < (ex - hx) ** 2 + (ey - hy) ** 2:
+                nx_, ny_ = -nx_, -ny_
+            ln = end.minus(a.pivot).length_mm()
+            self._label(
+                ex + ux_ * min(60.0, d / 2) + nx_ * 16,
+                ey + uy_ * min(60.0, d / 2) + ny_ * 16,
+                f"{name}のピン間 {ln:.1f}",
+                found,
+            )
+
+        # 今の角度のピン間。
+        at = attachment(door, angle)
+        x, y = self._to_canvas(at)
+        self._label(x + 8, y - 12, f"L = {length_mm:.1f}（{angle:.0f}°）", "#2a6fdb", anchor="w")
+
+        # 凡例と、図に出ている値のまとめ。
+        lines = [
+            ("入れた値（緑）", given),
+            (
+                f"r = {door.radius_mm:g} mm  e = {door.offset_mm:g} mm  θ = {door.open_deg:g}°",
+                given,
+            ),
+        ]
+        if self.mode.get() == "cylinder":
+            lines.append(
+                (
+                    f"シリンダ：縮めたピン間 {self._retracted_text()} mm"
+                    f"  ストローク {self.text('stroke')} mm",
+                    given,
+                )
+            )
+        else:
+            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", given))
+        lines += [
+            ("出た値（橙）", found),
+            (
+                f"縮め {a.retracted_mm:.1f}  伸ばし {a.extended_mm:.1f}"
+                f"  ストローク {a.stroke_mm:.1f} mm",
+                found,
+            ),
+        ]
+        if self.mode.get() == "cylinder":
+            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", found))
+        for i, (text, colour) in enumerate(lines):
+            self._label(8, 8 + i * 16, text, colour, anchor="nw")
 
     def draw_plot(self, a: Analysis, angle: float) -> None:
         c = self.plot
