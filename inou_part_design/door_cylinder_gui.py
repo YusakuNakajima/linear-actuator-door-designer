@@ -92,7 +92,12 @@ class App:
         self._view: tuple[float, float, float] | None = None  # scale, cx, cy
         self._dragging = False
         self.snap = tk.BooleanVar(value=True)
-        self._grid_cache: tuple[object, list[tuple[Point, bool]]] | None = None
+        # グリッドの点ごとの「設計できるか」。扉・向き・間隔が変わるまで使い回す
+        # （図を動かすたびに解き直さない）。
+        self._grid_cache: tuple[object, dict[tuple[int, int], bool]] | None = None
+        # 図を手で動かした・拡大したら、入力を変えても勝手に合わせ直さない。
+        self._manual_view = False
+        self._pan_from: tuple[float, float] | None = None
 
         form = ttk.Frame(root, padding=8)
         form.grid(row=0, column=0, sticky="ns")
@@ -192,12 +197,26 @@ class App:
         self.plan.bind("<ButtonPress-1>", self._press)
         self.plan.bind("<B1-Motion>", self._drag)
         self.plan.bind("<ButtonRelease-1>", self._release)
+        # 図を動かす：右か中ボタンでドラッグ。拡大縮小：ホイール。
+        for button in (2, 3):
+            self.plan.bind(f"<ButtonPress-{button}>", self._pan_start)
+            self.plan.bind(f"<B{button}-Motion>", self._pan)
+            self.plan.bind(f"<ButtonRelease-{button}>", self._pan_end)
+        self.plan.bind("<MouseWheel>", self._wheel)  # Windows・macOS
+        self.plan.bind("<Button-4>", lambda e: self._zoom(e.x, e.y, 1.2))  # X11
+        self.plan.bind("<Button-5>", lambda e: self._zoom(e.x, e.y, 1 / 1.2))
         self.slider = ttk.Scale(
             right, from_=0, to=90, variable=self.angle, command=lambda _: self.draw()
         )
         self.slider.grid(row=1, column=0, sticky="we")
         self.angle_label = ttk.Label(right, text="")
         self.angle_label.grid(row=2, column=0, sticky="w")
+        view_bar = ttk.Frame(right)
+        view_bar.grid(row=2, column=0, sticky="e")
+        ttk.Label(view_bar, text="右ドラッグで移動・ホイールで拡大縮小", foreground="#777").pack(
+            side="left", padx=(0, 6)
+        )
+        ttk.Button(view_bar, text="全体を表示", command=self.fit_all).pack(side="left")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
         self.result = tk.Text(right, width=80, height=13, wrap="word")
@@ -336,7 +355,7 @@ class App:
             self.slider.configure(to=self.analysis.door.open_deg)
             if self.angle.get() > self.analysis.door.open_deg:
                 self.angle.set(self.analysis.door.open_deg)
-        if not self._dragging:
+        if not self._dragging and not self._manual_view:
             self._view = None
         self.draw()
 
@@ -501,6 +520,10 @@ class App:
         c.create_text(hx + 8, hy + 12, text="蝶番", anchor="w")
         px, py = self._to_canvas(a.pivot)
         c.create_text(px + 10, py + 12, text="支点", anchor="w")
+        # 上の帯は白く塗って値を出す。図を動かしても、図が値に重ならない。
+        c.create_rectangle(0, 0, PLAN_W, LEGEND_PX - 4, fill="white", outline="")
+        c.create_line(0, LEGEND_PX - 4, PLAN_W, LEGEND_PX - 4, fill="#ddd")
+        self.draw_summary(a, "#b35c00")
         c.create_text(
             PLAN_W - 8,
             8,
@@ -516,12 +539,13 @@ class App:
         self.draw_plot(a, angle)
 
     def grid_points(self, a: Analysis, pitch_mm: float) -> list[tuple[Point, bool]]:
-        """図に見えている範囲のグリッドの点と、そこを支点にしたら使えるか。"""
+        """図に見えている範囲のグリッドの点と、そこを支点にしたら設計できるか。"""
         top_left = self._to_world(0, LEGEND_PX)
         bottom_right = self._to_world(PLAN_W, PLAN_H)
-        key = (a.door, a.opening, pitch_mm, top_left, bottom_right)
-        if self._grid_cache is not None and self._grid_cache[0] == key:
-            return self._grid_cache[1]
+        key = (a.door, a.opening, pitch_mm)
+        if self._grid_cache is None or self._grid_cache[0] != key:
+            self._grid_cache = (key, {})
+        known = self._grid_cache[1]
         ix = range(
             math.ceil(top_left.x_mm / pitch_mm), math.floor(bottom_right.x_mm / pitch_mm) + 1
         )
@@ -529,16 +553,17 @@ class App:
             math.ceil(bottom_right.y_mm / pitch_mm), math.floor(top_left.y_mm / pitch_mm) + 1
         )
         points: list[tuple[Point, bool]] = []
-        if len(ix) * len(iy) <= MAX_GRID_POINTS:
-            for i in ix:
-                for j in iy:
-                    p = Point(i * pitch_mm, j * pitch_mm)
+        if len(ix) * len(iy) > MAX_GRID_POINTS:
+            return points
+        for i in ix:
+            for j in iy:
+                p = Point(i * pitch_mm, j * pitch_mm)
+                if (i, j) not in known:
                     try:
-                        ok = analyse(a.door, p, a.opening, steps=45).designable
+                        known[i, j] = analyse(a.door, p, a.opening, steps=45).designable
                     except ValueError:
-                        ok = False
-                    points.append((p, ok))
-        self._grid_cache = (key, points)
+                        known[i, j] = False
+                points.append((p, known[i, j]))
         return points
 
     def draw_grid(self, a: Analysis) -> None:
@@ -693,8 +718,6 @@ class App:
         x, y = self._to_canvas(at)
         self._label(x + 8, y - 12, f"L = {length_mm:.1f}（{angle:.0f}°）", "#2a6fdb", anchor="w")
 
-        self.draw_summary(a, found)
-
     def draw_summary(self, a: Analysis, found: str) -> None:
         """図の左上に、買うシリンダを決める値（出た値）だけを大きく出す。
 
@@ -782,6 +805,61 @@ class App:
 
     def _release(self, _event: tk.Event[tk.Canvas]) -> None:
         self._dragging = False
+        # 自動で合わせている間は、支点が図の外へ出たら全体が見えるように合わせ直す。
+        a = self.analysis
+        if a is not None and not self._manual_view and not self._shows_whole(a):
+            self._view = None
+            self.draw()
+
+    def _shows_whole(self, a: Analysis) -> bool:
+        """支点と取付点の通り道が、図の見えている所（凡例の下）に入っているか。"""
+        margin = 16
+        points = [a.pivot] + [attachment(a.door, s.angle_deg) for s in a.samples[::10]]
+        for p in points:
+            x, y = self._to_canvas(p)
+            if not (margin <= x <= PLAN_W - margin and LEGEND_PX <= y <= PLAN_H - margin):
+                return False
+        return True
+
+    # ---- moving and zooming the plan --------------------------------------------------
+
+    def fit_all(self) -> None:
+        """手で動かした図をやめ、全体が入るように合わせ直す。"""
+        self._manual_view = False
+        self._view = None
+        self.draw()
+
+    def _pan_start(self, event: tk.Event[tk.Canvas]) -> None:
+        if self._view is not None:
+            self._pan_from = (event.x, event.y)
+
+    def _pan(self, event: tk.Event[tk.Canvas]) -> None:
+        if self._pan_from is None or self._view is None:
+            return
+        scale, cx, cy = self._view
+        dx, dy = event.x - self._pan_from[0], event.y - self._pan_from[1]
+        self._pan_from = (event.x, event.y)
+        self._manual_view = True
+        self._view = (scale, cx - dx / scale, cy + dy / scale)
+        self.draw()
+
+    def _pan_end(self, _event: tk.Event[tk.Canvas]) -> None:
+        self._pan_from = None
+
+    def _wheel(self, event: tk.Event[tk.Canvas]) -> None:
+        self._zoom(event.x, event.y, 1.2 if event.delta > 0 else 1 / 1.2)
+
+    def _zoom(self, x: float, y: float, factor: float) -> None:
+        """カーソルの下の点を動かさずに ``factor`` 倍する。"""
+        if self._view is None:
+            return
+        before = self._to_world(x, y)
+        scale, cx, cy = self._view
+        self._view = (scale * factor, cx, cy)
+        after = self._to_world(x, y)
+        self._manual_view = True
+        self._view = (scale * factor, cx + before.x_mm - after.x_mm, cy + before.y_mm - after.y_mm)
+        self.draw()
 
     def _move_pivot(self, event: tk.Event[tk.Canvas]) -> None:
         p = self._to_world(event.x, event.y)

@@ -91,6 +91,31 @@ SCRIPT = textwrap.dedent(
     app.mode.set("pivot")
     app.update()
 
+    # Dragging the pivot off the plan: on release the view refits so the cylinder shows.
+    app._dragging = True
+    e.x, e.y = 600, 530
+    app._move_pivot(e)
+    app._release(e)
+    assert app._shows_whole(app.analysis)
+
+    # Moving and zooming the whole plan, then fitting it again.
+    fitted = app._view
+    app._pan_start(e)
+    e.x, e.y = e.x - 100, e.y - 40
+    app._pan(e)
+    app._pan_end(e)
+    assert app._manual_view and app._view[1] > fitted[1]
+    under = app._to_world(300, 300)
+    app._zoom(300, 300, 1.2)
+    again = app._to_world(300, 300)
+    assert abs(under.x_mm - again.x_mm) < 1e-6 and abs(under.y_mm - again.y_mm) < 1e-6
+    panned = app._view
+    app.vars["offset"].set("5")  # an input change keeps the hand-set view
+    assert app._view == panned
+    app.fit_all()
+    assert not app._manual_view and app._shows_whole(app.analysis)
+    app.vars["offset"].set("0")
+
     app.vars["radius"].set("abc")
     assert "入力を確かめてください" in app.result.get("1.0", "end")
     root.destroy()
