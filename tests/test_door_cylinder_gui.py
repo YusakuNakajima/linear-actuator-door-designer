@@ -24,6 +24,18 @@ SCRIPT = textwrap.dedent(
     assert app.analysis is not None and app.analysis.works
 
     app.previous_part()
+    # The previous part has no retracted pin-to-pin length: it is suggested, not refused.
+    text = app.result.get("1.0", "end")
+    assert "入力を確かめてください" not in text, text
+    assert "空欄" in text and app.suggested_retracted is not None
+    assert app.analysis is not None and app.analysis.works
+    assert abs(app.analysis.stroke_mm - 350) < 1e-6
+    plan = app.plan
+    labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
+    assert any("r（回転半径）= 300" in t for t in labels), labels
+    assert any("閉のピン間" in t for t in labels) and any("開のピン間" in t for t in labels)
+    assert any("θ（開き角）= 90" in t for t in labels)
+
     app.vars["retracted"].set("500")
     assert app.analysis is not None
     assert abs(app.analysis.stroke_mm - 350) < 1e-6
