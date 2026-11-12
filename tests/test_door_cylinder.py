@@ -11,6 +11,7 @@ from inou_part_design.door_cylinder import (
     attachment,
     forces,
     pivots_for,
+    snap,
 )
 
 
@@ -133,3 +134,23 @@ def test_no_retracted_option_when_the_stroke_is_too_long() -> None:
 
     # The attachment moves 300 * sqrt(2) = 424 mm; a 500 mm stroke cannot be used end to end.
     assert retracted_options(Door(radius_mm=300, open_deg=90), stroke_mm=500) == []
+
+
+def test_snap_goes_to_the_nearest_grid_point() -> None:
+    p = snap(Point(123, -76), 50)
+    assert (p.x_mm, p.y_mm) == (100, -100)
+    with pytest.raises(ValueError):
+        snap(Point(0, 0), 0)
+
+
+def test_a_stroke_longer_than_the_retracted_length_is_not_a_cylinder() -> None:
+    door = Door(radius_mm=300, open_deg=90)
+    # Pivot right behind the closed attachment: closed 300, open 300*sqrt(5) = 671,
+    # so the stroke 371 would have to fit inside 300.
+    a = analyse(door, Point(300, -300))
+    assert a.works
+    assert a.stroke_mm > a.retracted_mm
+    assert not a.fits_a_cylinder and not a.designable
+    assert any("シリンダはありません" in t for t in a.problems())
+    ok = analyse(door, Point(650, -350))
+    assert ok.fits_a_cylinder and ok.designable

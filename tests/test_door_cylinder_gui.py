@@ -54,8 +54,37 @@ SCRIPT = textwrap.dedent(
     e.x, e.y = x + 20, y
     app._move_pivot(e)
     assert app.mode.get() == "pivot"
+    # Snapped to the 50 mm grid by default.
+    assert app.analysis.pivot.x_mm % 50 == 0 and app.analysis.pivot.y_mm % 50 == 0
+    assert app.analysis.pivot.x_mm >= before.x_mm
+    green = [i for i in plan.find_all() if plan.itemcget(i, "fill") == "#3a9d4a"]
+    assert green, "grid points that work are drawn"
+
+    app.snap.set(False)
+    e.x, e.y = x + 7, y + 3
+    app._move_pivot(e)
+    assert app.analysis.pivot.x_mm % 50 != 0 or app.analysis.pivot.y_mm % 50 != 0
     assert app.analysis.pivot.x_mm > before.x_mm
-    assert abs(app.analysis.pivot.y_mm - before.y_mm) < 5
+    assert abs(app.analysis.pivot.y_mm - before.y_mm) < 10
+    app._dragging = False
+
+    # A pivot whose stroke would not fit inside the cylinder: said, in red, on the plan.
+    app.vars["px"].set("300")
+    app.vars["py"].set("-300")
+    assert app.analysis is not None and not app.analysis.designable
+    assert app.result.get("1.0", "1.end").startswith("■ この支点では設計できません")
+    labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
+    assert any("設計できません" in t for t in labels), labels
+
+    app.vars["retracted"].set("300")
+    app.vars["stroke"].set("400")
+    app.mode.set("cylinder")
+    app.update()
+    assert "シリンダはありません" in app.result.get("1.0", "end")
+    labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
+    assert any("設計できません" in t for t in labels), labels
+    app.mode.set("pivot")
+    app.update()
 
     app.vars["radius"].set("abc")
     assert "入力を確かめてください" in app.result.get("1.0", "end")
