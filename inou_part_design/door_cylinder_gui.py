@@ -1,0 +1,464 @@
+"""扉シリンダ設計の GUI（tkinter）。
+
+    inou-door-cylinder
+    python -m inou_part_design.door_cylinder_gui
+
+扉の回転半径と開き角を入れ、支点の位置を入れる（図の上でドラッグしてもよい）か、
+選んだシリンダのピン間とストロークから支点を決める。上から見た図と、要るピン間・
+ストローク・首振り角・伝達角・力を出す。
+"""
+
+from __future__ import annotations
+
+import math
+import tkinter as tk
+from collections.abc import Callable
+from tkinter import ttk
+
+from .door_cylinder import (
+    Air,
+    Analysis,
+    Cylinder,
+    Door,
+    Opening,
+    Point,
+    analyse,
+    attachment,
+    forces,
+    pivots_for,
+)
+
+# 最初に入っている値は図を出すための例で、実測でも推奨でもない。
+EXAMPLE = {
+    "radius": "300",
+    "offset": "0",
+    "open": "90",
+    "px": "650",
+    "py": "-350",
+}
+
+# 前に選んだ部品（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの文書）。
+# CDG1CA32-350Z1-M9BWL：内径 32 mm、ストローク 350 mm、1山クレビス形。
+# 縮めたときのピン間とロッド径はその文書に無いので、SMC のカタログを見て入れる。
+PREVIOUS_PART = {"bore": "32", "stroke": "350"}
+
+PLAN_W, PLAN_H = 620, 460
+PLOT_W, PLOT_H = 620, 170
+
+DISCLAIMER = (
+    "設計の補助です。平面のピン機構として幾何と静的な力だけを出しています。"
+    "摩擦の内訳・慣性・速度・強度・ナックルのガタは見ていません。現物で確かめてください。"
+)
+
+
+def _number(text: str, what: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError(f"{what} が数字ではありません") from None
+    if not math.isfinite(value):
+        raise ValueError(f"{what} が有限の数ではありません")
+    return value
+
+
+def _optional(text: str, what: str) -> float | None:
+    return None if not text.strip() else _number(text, what)
+
+
+class App:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        root.title("扉シリンダ設計 — inou-part-design")
+        self.vars: dict[str, tk.StringVar] = {}
+        self.opening = tk.StringVar(value="extend")
+        self.mode = tk.StringVar(value="pivot")
+        self.solution = tk.IntVar(value=0)
+        self.angle = tk.DoubleVar(value=0.0)
+        self.analysis: Analysis | None = None
+        self._view: tuple[float, float, float] | None = None  # scale, cx, cy
+        self._dragging = False
+
+        form = ttk.Frame(root, padding=8)
+        form.grid(row=0, column=0, sticky="ns")
+        right = ttk.Frame(root, padding=8)
+        right.grid(row=0, column=1, sticky="nsew")
+        root.columnconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
+
+        row = 0
+
+        def heading(text: str) -> None:
+            nonlocal row
+            ttk.Label(form, text=text, font=("", 10, "bold")).grid(
+                row=row, column=0, columnspan=3, sticky="w", pady=(8, 2)
+            )
+            row += 1
+
+        def entry(key: str, label: str, unit: str, value: str = "") -> None:
+            nonlocal row
+            var = tk.StringVar(value=value)
+            var.trace_add("write", lambda *_: self.update())
+            self.vars[key] = var
+            ttk.Label(form, text=label).grid(row=row, column=0, sticky="w")
+            ttk.Entry(form, textvariable=var, width=10).grid(row=row, column=1)
+            ttk.Label(form, text=unit).grid(row=row, column=2, sticky="w")
+            row += 1
+
+        def radio(var: tk.Variable, value: str | int, label: str) -> None:
+            nonlocal row
+            ttk.Radiobutton(form, text=label, variable=var, value=value, command=self.update).grid(
+                row=row, column=0, columnspan=3, sticky="w"
+            )
+            row += 1
+
+        heading("扉（上から見て、蝶番が原点）")
+        entry("radius", "回転半径", "mm", EXAMPLE["radius"])
+        entry("offset", "取付の外側オフセット", "mm", EXAMPLE["offset"])
+        entry("open", "開き角", "°", EXAMPLE["open"])
+        ttk.Label(
+            form, text="初めの値は図を出すための例です（実測ではない）", foreground="#777"
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+
+        heading("シリンダの動き")
+        radio(self.opening, "extend", "伸びて開く（動画の機構）")
+        radio(self.opening, "retract", "縮んで開く")
+
+        heading("支点の決め方")
+        radio(self.mode, "pivot", "支点の位置を入れる（図でドラッグも可）")
+        entry("px", "支点 x", "mm", EXAMPLE["px"])
+        entry("py", "支点 y", "mm", EXAMPLE["py"])
+        radio(self.mode, "cylinder", "選んだシリンダから決める")
+        entry("retracted", "縮めたときのピン間", "mm")
+        entry("stroke", "ストローク", "mm")
+        sol = ttk.Frame(form)
+        sol.grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+        ttk.Label(sol, text="解：").pack(side="left")
+        for i in (0, 1):
+            ttk.Radiobutton(
+                sol, text=f"{i + 1}", variable=self.solution, value=i, command=self.update
+            ).pack(side="left")
+
+        heading("力（空欄なら出さない）")
+        entry("torque", "扉を回すトルク", "N·m")
+        entry("pressure", "空気圧", "MPa")
+        entry("bore", "ボア（内径）", "mm")
+        entry("rod", "ロッド径", "mm")
+        ttk.Label(
+            form,
+            text="トルク ＝ 扉を押して動かす力 × 蝶番からの距離\n（プッシュプルゲージで測る）",
+            foreground="#777",
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+
+        ttk.Button(
+            form, text="前回の部品を入れる（CDG1CA32-350Z1）", command=self.previous_part
+        ).grid(row=row, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        row += 1
+
+        self.plan = tk.Canvas(right, width=PLAN_W, height=PLAN_H, background="white")
+        self.plan.grid(row=0, column=0, sticky="nsew")
+        self.plan.bind("<ButtonPress-1>", self._press)
+        self.plan.bind("<B1-Motion>", self._drag)
+        self.plan.bind("<ButtonRelease-1>", self._release)
+        self.slider = ttk.Scale(
+            right, from_=0, to=90, variable=self.angle, command=lambda _: self.draw()
+        )
+        self.slider.grid(row=1, column=0, sticky="we")
+        self.angle_label = ttk.Label(right, text="")
+        self.angle_label.grid(row=2, column=0, sticky="w")
+        self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
+        self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
+        self.result = tk.Text(right, width=80, height=15, wrap="word")
+        self.result.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
+        right.rowconfigure(0, weight=1)
+        right.columnconfigure(0, weight=1)
+
+        self.update()
+
+    # ---- inputs ---------------------------------------------------------------
+
+    def text(self, key: str) -> str:
+        return self.vars[key].get()
+
+    def previous_part(self) -> None:
+        self.vars["bore"].set(PREVIOUS_PART["bore"])
+        self.vars["stroke"].set(PREVIOUS_PART["stroke"])
+        self.mode.set("cylinder")
+        self.update()
+
+    def door(self) -> Door:
+        return Door(
+            radius_mm=_number(self.text("radius"), "回転半径"),
+            open_deg=_number(self.text("open"), "開き角"),
+            offset_mm=_number(self.text("offset") or "0", "オフセット"),
+        )
+
+    def pivot(self, door: Door, opening: Opening) -> tuple[Point, list[str]]:
+        notes: list[str] = []
+        if self.mode.get() == "pivot":
+            return Point(
+                _number(self.text("px"), "支点 x"), _number(self.text("py"), "支点 y")
+            ), notes
+        cyl = Cylinder(
+            retracted_mm=_number(self.text("retracted"), "縮めたときのピン間"),
+            stroke_mm=_number(self.text("stroke"), "ストローク"),
+        )
+        found = pivots_for(door, cyl, opening)
+        if not found:
+            raise ValueError(
+                "このシリンダでは、閉と開の取付点にちょうど届く支点がありません"
+                "（ストロークが取付点の動く距離に足りない、またはピン間が短すぎる）。"
+            )
+        works = [analyse(door, p, opening).works for p in found]
+        notes.append(
+            "支点の解："
+            + "、".join(
+                f"{i + 1} = ({p.x_mm:.1f}, {p.y_mm:.1f}) {'使える' if ok else '死点を通る'}"
+                for i, (p, ok) in enumerate(zip(found, works, strict=True))
+            )
+        )
+        pick = min(self.solution.get(), len(found) - 1)
+        return found[pick], notes
+
+    # ---- update -----------------------------------------------------------------
+
+    def update(self) -> None:
+        lines: list[str] = []
+        self.analysis = None
+        try:
+            door = self.door()
+            opening: Opening = "extend" if self.opening.get() == "extend" else "retract"
+            pivot, notes = self.pivot(door, opening)
+            a = analyse(door, pivot, opening)
+            self.analysis = a
+            lines += notes
+            lines += self.describe(a)
+        except ValueError as e:
+            lines.append(f"入力を確かめてください：{e}")
+        lines += ["", DISCLAIMER]
+        self.result.configure(state="normal")
+        self.result.delete("1.0", "end")
+        self.result.insert("1.0", "\n".join(lines))
+        self.result.configure(state="disabled")
+        if self.analysis:
+            self.slider.configure(to=self.analysis.door.open_deg)
+            if self.angle.get() > self.analysis.door.open_deg:
+                self.angle.set(self.analysis.door.open_deg)
+        if not self._dragging:
+            self._view = None
+        self.draw()
+
+    def describe(self, a: Analysis) -> list[str]:
+        worst_t = min(a.samples, key=lambda s: s.transmission_deg)
+        out = [
+            f"支点 ({a.pivot.x_mm:.1f}, {a.pivot.y_mm:.1f}) mm",
+            f"ピン間：閉 {a.closed_mm:.1f} mm ／ 開 {a.open_mm:.1f} mm",
+            f"→ 縮めたときのピン間 {a.retracted_mm:.1f} mm、伸ばしたとき {a.extended_mm:.1f} mm、"
+            f"ストローク {a.stroke_mm:.1f} mm",
+            "   （ストロークの両端で扉が閉・開になるので、シリンダはこの長さちょうどのもの。"
+            "長いストロークなら途中で止める手段が要る）",
+            f"シリンダの首振り角 {a.swing_deg:.1f}°、"
+            f"ロッド先のピンの回り角 {a.rod_end_swing_deg:.1f}°"
+            "（クレビス・ナックルの許容角と比べる）",
+            f"最小の伝達角 {a.min_transmission_deg:.1f}°（開き角 {worst_t.angle_deg:.1f}°）、"
+            f"開ける向きの腕の最小 {a.min_arm_mm:.1f} mm",
+        ]
+        out += a.problems()
+        if a.works and a.min_transmission_deg < 30:
+            out.append(
+                "伝達角が 30° を下回るところがあります。そこで要る力が大きくなります"
+                "（30° は目安で、根拠のある閾値ではありません）。"
+            )
+        out += self.describe_forces(a)
+        return out
+
+    def describe_forces(self, a: Analysis) -> list[str]:
+        keys = ("torque", "pressure", "bore", "rod")
+        if not all(self.text(k).strip() for k in keys):
+            return ["力：トルク・空気圧・ボア・ロッド径を全部入れると出します。"]
+        if not a.works:
+            return []
+        torque = _number(self.text("torque"), "トルク")
+        air = Air(
+            pressure_mpa=_number(self.text("pressure"), "空気圧"),
+            bore_mm=_number(self.text("bore"), "ボア"),
+            rod_mm=_number(self.text("rod"), "ロッド径"),
+        )
+        f = forces(a, torque, air)
+        return [
+            f"要る力の最大 {f.peak_n:,.1f} N（開き角 {f.peak_at_deg:.1f}°）",
+            f"理論推力 {air.push_n:.1f} N、理論引力 {air.pull_n:.1f} N（{air.pressure_mpa:g} MPa）",
+            f"負荷率：開けるとき {f.open_load_ratio:.2f}、閉めるとき {f.close_load_ratio:.2f}"
+            "（どこまで許すかはメーカーの選定資料で決める）",
+        ] + (
+            ["要る力が理論力を超えます。このままでは扉は動きません（死点に近いか、径が足りない）。"]
+            if max(f.open_load_ratio, f.close_load_ratio) > 1
+            else []
+        )
+
+    # ---- drawing ----------------------------------------------------------------
+
+    def _fit(self, a: Analysis) -> tuple[float, float, float]:
+        if self._view is not None:
+            return self._view
+        door_len = max(a.door.radius_mm * 1.15, 1.0)
+        xs = [0.0, door_len, a.pivot.x_mm, -door_len * 0.2]
+        ys = [0.0, door_len, a.pivot.y_mm, -door_len * 0.2]
+        for s in a.samples[:: max(1, len(a.samples) // 12)]:
+            p = attachment(a.door, s.angle_deg)
+            xs.append(p.x_mm)
+            ys.append(p.y_mm)
+        c = math.cos(math.radians(a.door.open_deg))
+        s_ = math.sin(math.radians(a.door.open_deg))
+        xs.append(door_len * c)
+        ys.append(door_len * s_)
+        w, h = max(xs) - min(xs), max(ys) - min(ys)
+        scale = 0.8 * min(PLAN_W / max(w, 1.0), PLAN_H / max(h, 1.0))
+        self._view = (scale, (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2)
+        return self._view
+
+    def _to_canvas(self, p: Point) -> tuple[float, float]:
+        assert self._view is not None
+        scale, cx, cy = self._view
+        return PLAN_W / 2 + (p.x_mm - cx) * scale, PLAN_H / 2 - (p.y_mm - cy) * scale
+
+    def _to_world(self, x: float, y: float) -> Point:
+        assert self._view is not None
+        scale, cx, cy = self._view
+        return Point(cx + (x - PLAN_W / 2) / scale, cy - (y - PLAN_H / 2) / scale)
+
+    def draw(self) -> None:
+        self.plan.delete("all")
+        self.plot.delete("all")
+        a = self.analysis
+        if a is None:
+            self.angle_label.configure(text="")
+            return
+        self._fit(a)
+        c = self.plan
+        line: Callable[..., int] = c.create_line
+        door_len = a.door.radius_mm * 1.15
+
+        def door_end(angle: float) -> Point:
+            r = math.radians(angle)
+            return Point(door_len * math.cos(r), door_len * math.sin(r))
+
+        hinge = Point(0, 0)
+        # The cabinet's front: the line the closed door lies on, carried back past the hinge.
+        line(
+            *self._to_canvas(Point(-door_len * 0.2, 0)),
+            *self._to_canvas(Point(door_len, 0)),
+            fill="#bbb",
+            dash=(4, 3),
+        )
+        line(*self._to_canvas(hinge), *self._to_canvas(door_end(0)), fill="#999", width=5)
+        line(
+            *self._to_canvas(hinge),
+            *self._to_canvas(door_end(a.door.open_deg)),
+            fill="#ddd",
+            width=5,
+        )
+        path = [self._to_canvas(attachment(a.door, s.angle_deg)) for s in a.samples]
+        line(*[v for xy in path for v in xy], fill="#999", dash=(2, 2))
+
+        angle = self.angle.get()
+        at = attachment(a.door, angle)
+        line(*self._to_canvas(hinge), *self._to_canvas(door_end(angle)), fill="#2a6fdb", width=6)
+        line(*self._to_canvas(hinge), *self._to_canvas(at), fill="#2a6fdb", width=1)
+
+        # The cylinder: a body as long as the retracted length allows, the rod beyond.
+        length = at.minus(a.pivot).length_mm()
+        ux, uy = (at.x_mm - a.pivot.x_mm) / length, (at.y_mm - a.pivot.y_mm) / length
+        body = min(length, a.retracted_mm * 0.85)
+        body_end = Point(a.pivot.x_mm + ux * body, a.pivot.y_mm + uy * body)
+        colour = "#d9822b" if a.works else "#d33"
+        line(*self._to_canvas(a.pivot), *self._to_canvas(body_end), fill=colour, width=12)
+        line(*self._to_canvas(body_end), *self._to_canvas(at), fill="#555", width=3)
+
+        for p, r, fill in ((hinge, 6, "black"), (a.pivot, 6, colour), (at, 4, "#2a6fdb")):
+            x, y = self._to_canvas(p)
+            c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline="")
+        hx, hy = self._to_canvas(hinge)
+        c.create_text(hx + 8, hy + 12, text="蝶番", anchor="w")
+        px, py = self._to_canvas(a.pivot)
+        c.create_text(px + 10, py, text="支点", anchor="w")
+        c.create_text(
+            8,
+            PLAN_H - 8,
+            anchor="sw",
+            fill="#777",
+            text="上から見た図。+x：閉じた扉の向き、+y：扉が開く側",
+        )
+
+        arm = at.x_mm * uy - at.y_mm * ux
+        self.angle_label.configure(
+            text=f"開き角 {angle:.1f}°：ピン間 {length:.1f} mm、腕 {arm:.1f} mm"
+        )
+        self.draw_plot(a, angle)
+
+    def draw_plot(self, a: Analysis, angle: float) -> None:
+        c = self.plot
+        left, right, top, bottom = 50, PLOT_W - 10, 10, PLOT_H - 25
+        sign = 1.0 if a.opening == "extend" else -1.0
+        arms = [sign * s.arm_mm for s in a.samples]
+        hi, lo = max(max(arms), 0.0), min(min(arms), 0.0)
+        span = max(hi - lo, 1.0)
+
+        def xy(deg: float, v: float) -> tuple[float, float]:
+            return (
+                left + (right - left) * deg / a.door.open_deg,
+                bottom - (bottom - top) * (v - lo) / span,
+            )
+
+        c.create_line(left, bottom, right, bottom, fill="#999")
+        c.create_line(left, top, left, bottom, fill="#999")
+        c.create_line(*xy(0, 0), *xy(a.door.open_deg, 0), fill="#d33", dash=(3, 3))
+        pts = [v for s, m in zip(a.samples, arms, strict=True) for v in xy(s.angle_deg, m)]
+        c.create_line(*pts, fill="#2a6fdb", width=2)
+        cx, _ = xy(angle, 0)
+        c.create_line(cx, top, cx, bottom, fill="#aaa")
+        c.create_text(left - 4, top, text=f"{hi:.0f}", anchor="ne")
+        c.create_text(left - 4, bottom, text=f"{lo:.0f}", anchor="se")
+        c.create_text(left, PLOT_H - 4, anchor="sw", text="0°")
+        c.create_text(right, PLOT_H - 4, anchor="se", text=f"{a.door.open_deg:g}°")
+        c.create_text(
+            (left + right) / 2,
+            PLOT_H - 4,
+            anchor="s",
+            text="開ける向きに効く腕の長さ [mm]（0 より上なら回せる。小さいほど力が要る）",
+        )
+
+    # ---- dragging the pivot -----------------------------------------------------------
+
+    def _press(self, event: tk.Event[tk.Canvas]) -> None:
+        if self._view is None:
+            return
+        self._dragging = True
+        self._move_pivot(event)
+
+    def _drag(self, event: tk.Event[tk.Canvas]) -> None:
+        if self._dragging:
+            self._move_pivot(event)
+
+    def _release(self, _event: tk.Event[tk.Canvas]) -> None:
+        self._dragging = False
+
+    def _move_pivot(self, event: tk.Event[tk.Canvas]) -> None:
+        p = self._to_world(event.x, event.y)
+        self.mode.set("pivot")
+        # One write per variable: each write runs update(), and the view stays
+        # fixed while dragging so the pivot does not run away from the mouse.
+        self.vars["px"].set(f"{p.x_mm:.0f}")
+        self.vars["py"].set(f"{p.y_mm:.0f}")
+
+
+def main() -> None:
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
