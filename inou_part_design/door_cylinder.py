@@ -146,8 +146,32 @@ class Analysis:
         """全範囲でシリンダが一方向に動き、その向きに扉を回せる（死点を通らない）。"""
         return self.min_arm_mm > 0
 
+    @property
+    def fits_a_cylinder(self) -> bool:
+        """ストロークが縮めたときのピン間に収まる。
+
+        縮めたときのピン間には、少なくともストローク分のロッドが本体に収まっている。
+        だからストロークがピン間より長いシリンダは無い。実際のピン間はこれに本体の
+        ヘッド・クレビス・ロッド先金具の分が足されて、さらに長い（その分は型番ごとに
+        カタログで違うので、ここでは足さない）。これは下限の確かめだけ。
+        """
+        # 1e-6 mm は計算の丸めの分（ストローク＝ピン間ちょうどの境目を落とさない）。
+        return self.stroke_mm <= self.retracted_mm + 1e-6
+
+    @property
+    def designable(self) -> bool:
+        """扉を回せて、しかもその長さのシリンダがありうる。"""
+        return self.works and self.fits_a_cylinder
+
     def problems(self) -> list[str]:
         out: list[str] = []
+        if not self.fits_a_cylinder:
+            out.append(
+                f"ストローク {self.stroke_mm:.1f} mm が縮めたときのピン間 "
+                f"{self.retracted_mm:.1f} mm より長いので、そういうシリンダはありません"
+                "（ロッドが縮み切って本体に収まるので、ピン間は少なくともストロークより長い）。"
+                "支点を扉の取付点から遠ざけてください。"
+            )
         if not self.works:
             what = "伸びる" if self.opening == "extend" else "縮む"
             out.append(
@@ -184,6 +208,13 @@ def analyse(door: Door, pivot: Point, opening: Opening = "extend", steps: int = 
             )
         )
     return Analysis(door=door, pivot=pivot, opening=opening, samples=tuple(samples))
+
+
+def snap(p: Point, pitch_mm: float) -> Point:
+    """``p`` を蝶番を原点とする ``pitch_mm`` 間隔の格子の、いちばん近い点に寄せる。"""
+    if pitch_mm <= 0:
+        raise ValueError("グリッドの間隔は 0 より大きく")
+    return Point(round(p.x_mm / pitch_mm) * pitch_mm, round(p.y_mm / pitch_mm) * pitch_mm)
 
 
 def pivots_for(door: Door, cylinder: Cylinder, opening: Opening = "extend") -> list[Point]:

@@ -28,6 +28,7 @@ from .door_cylinder import (
     forces,
     pivots_for,
     retracted_options,
+    snap,
     suggest_retracted,
 )
 
@@ -38,7 +39,12 @@ EXAMPLE = {
     "open": "90",
     "px": "650",
     "py": "-350",
+    # グリッドの間隔は選びやすさのための画面の設定で、設計の値ではない。
+    "grid": "50",
 }
+
+# 図に描くグリッドの点の数の上限。これより多いと描かない（間隔を広げてもらう）。
+MAX_GRID_POINTS = 1600
 
 # 前に選んだ部品（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの文書）。
 # CDG1CA32-350Z1-M9BWL：内径 32 mm、ストローク 350 mm、1山クレビス形。
@@ -82,8 +88,11 @@ class App:
         self.angle = tk.DoubleVar(value=0.0)
         self.analysis: Analysis | None = None
         self.suggested_retracted: float | None = None
+        self.problem: str | None = None  # 設計できないときの見出し
         self._view: tuple[float, float, float] | None = None  # scale, cx, cy
         self._dragging = False
+        self.snap = tk.BooleanVar(value=True)
+        self._grid_cache: tuple[object, list[tuple[Point, bool]]] | None = None
 
         form = ttk.Frame(root, padding=8)
         form.grid(row=0, column=0, sticky="ns")
@@ -135,6 +144,20 @@ class App:
         radio(self.mode, "pivot", "支点の位置を入れる（図でドラッグも可）")
         entry("px", "支点 x", "mm", EXAMPLE["px"])
         entry("py", "支点 y", "mm", EXAMPLE["py"])
+        ttk.Checkbutton(
+            form,
+            text="ドラッグをグリッドに合わせる（外すとフリー）",
+            variable=self.snap,
+            command=self.update,
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
+        entry("grid", "グリッドの間隔", "mm", EXAMPLE["grid"])
+        ttk.Label(
+            form,
+            text="グリッドの点：緑＝設計できる支点、灰＝できない",
+            foreground="#777",
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
+        row += 1
         radio(self.mode, "cylinder", "選んだシリンダから決める")
         entry("retracted", "縮めたときのピン間", "mm")
         entry("stroke", "ストローク", "mm")
@@ -195,6 +218,16 @@ class App:
         self.mode.set("cylinder")
         self.update()
 
+    def grid_pitch_mm(self) -> float | None:
+        """グリッドに合わせるときの間隔。合わせない・空欄・不正なら None。"""
+        if not self.snap.get():
+            return None
+        try:
+            pitch = float(self.text("grid"))
+        except ValueError:
+            return None
+        return pitch if pitch > 0 else None
+
     def door(self) -> Door:
         return Door(
             radius_mm=_number(self.text("radius"), "回転半径"),
@@ -237,6 +270,12 @@ class App:
             retracted_mm=_number(self.text("retracted"), "縮めたときのピン間"),
             stroke_mm=stroke,
         )
+        if cyl.stroke_mm > cyl.retracted_mm:
+            raise ValueError(
+                f"ストローク {cyl.stroke_mm:g} mm が縮めたときのピン間 {cyl.retracted_mm:g} mm "
+                "より長いシリンダはありません（ロッドが縮み切って本体に収まるので）。"
+                "ピン間かストロークを見直してください。"
+            )
         found = pivots_for(door, cyl, opening)
         if not found:
             raise ValueError(
@@ -244,7 +283,7 @@ class App:
                 f"（ストロークが取付点の動く距離 {travel:.1f} mm より長い、"
                 "またはピン間が短すぎる）。"
             )
-        works = [analyse(door, p, opening).works for p in found]
+        works = [analyse(door, p, opening).designable for p in found]
         notes.append(
             "支点の解："
             + "、".join(
@@ -259,6 +298,7 @@ class App:
 
     def update(self) -> None:
         lines: list[str] = []
+        self.problem = None
         self.analysis = None
         self.suggested_retracted = None
         try:
@@ -267,15 +307,31 @@ class App:
             pivot, notes = self.pivot(door, opening)
             a = analyse(door, pivot, opening)
             self.analysis = a
+            if not a.designable:
+                self.problem = "この支点では設計できません"
+                lines.append(f"■ {self.problem}")
+                lines += [f"・{t}" for t in a.problems()]
+                lines.append("")
+            else:
+                lines += [
+                    f"■ 要るシリンダ：ストローク {a.stroke_mm:.1f} mm、"
+                    f"ピン間 縮め {a.retracted_mm:.1f} mm ／ 伸ばし {a.extended_mm:.1f} mm"
+                    + ("（縮めピン間は仮の値）" if self.suggested_retracted is not None else ""),
+                    "",
+                ]
             lines += notes
             lines += self.describe(a)
         except ValueError as e:
-            lines.append(f"入力を確かめてください：{e}")
+            self.problem = "設計できません"
+            lines.append(f"■ {self.problem}。入力を確かめてください：{e}")
         lines += ["", DISCLAIMER]
         self.result.configure(state="normal")
         self.result.delete("1.0", "end")
         self.result.insert("1.0", "\n".join(lines))
         self.result.configure(state="disabled")
+        self.result.tag_configure("problem", foreground="#d33", font=("", 10, "bold"))
+        self.result.tag_configure("buy", foreground="#b35c00", font=("", 11, "bold"))
+        self.result.tag_add("problem" if self.problem else "buy", "1.0", "1.end")
         if self.analysis:
             self.slider.configure(to=self.analysis.door.open_deg)
             if self.angle.get() > self.analysis.door.open_deg:
@@ -299,20 +355,32 @@ class App:
             f"最小の伝達角 {a.min_transmission_deg:.1f}°（開き角 {worst_t.angle_deg:.1f}°）、"
             f"開ける向きの腕の最小 {a.min_arm_mm:.1f} mm",
         ]
-        out += a.problems()
-        if a.works and a.min_transmission_deg < 30:
+        if a.designable and a.min_transmission_deg < 30:
             out.append(
                 "伝達角が 30° を下回るところがあります。そこで要る力が大きくなります"
                 "（30° は目安で、根拠のある閾値ではありません）。"
             )
         out += self.describe_forces(a)
+        d = a.door
+        given = (
+            f"入れた値：回転半径 r {d.radius_mm:g} mm、オフセット e {d.offset_mm:g} mm、"
+            f"開き角 θ {d.open_deg:g}°、"
+        )
+        if self.mode.get() == "cylinder":
+            given += (
+                f"縮めたときのピン間 {self._retracted_text()} mm、"
+                f"ストローク {self.text('stroke')} mm"
+            )
+        else:
+            given += f"支点 ({a.pivot.x_mm:g}, {a.pivot.y_mm:g}) mm"
+        out += ["", given]
         return out
 
     def describe_forces(self, a: Analysis) -> list[str]:
         keys = ("torque", "pressure", "bore", "rod")
         if not all(self.text(k).strip() for k in keys):
             return ["力：トルク・空気圧・ボア・ロッド径を全部入れると出します。"]
-        if not a.works:
+        if not a.designable:
             return []
         torque = _number(self.text("torque"), "トルク")
         air = Air(
@@ -372,11 +440,21 @@ class App:
         a = self.analysis
         if a is None:
             self.angle_label.configure(text="")
+            self.plan.create_text(
+                PLAN_W / 2,
+                PLAN_H / 2,
+                text=f"{self.problem or '設計できません'}\n理由は下の欄に出しています",
+                fill="#d33",
+                font=("", 16, "bold"),
+                justify="center",
+            )
             return
         self._fit(a)
         c = self.plan
         line: Callable[..., int] = c.create_line
         door_len = a.door.radius_mm * 1.15
+        if self.mode.get() == "pivot":
+            self.draw_grid(a)
 
         def door_end(angle: float) -> Point:
             r = math.radians(angle)
@@ -410,7 +488,7 @@ class App:
         ux, uy = (at.x_mm - a.pivot.x_mm) / length, (at.y_mm - a.pivot.y_mm) / length
         body = min(length, a.retracted_mm * 0.85)
         body_end = Point(a.pivot.x_mm + ux * body, a.pivot.y_mm + uy * body)
-        colour = "#d9822b" if a.works else "#d33"
+        colour = "#d9822b" if a.designable else "#d33"
         line(*self._to_canvas(a.pivot), *self._to_canvas(body_end), fill=colour, width=12)
         line(*self._to_canvas(body_end), *self._to_canvas(at), fill="#555", width=3)
 
@@ -436,6 +514,52 @@ class App:
             text=f"開き角 {angle:.1f}°：ピン間 {length:.1f} mm、腕 {arm:.1f} mm"
         )
         self.draw_plot(a, angle)
+
+    def grid_points(self, a: Analysis, pitch_mm: float) -> list[tuple[Point, bool]]:
+        """図に見えている範囲のグリッドの点と、そこを支点にしたら使えるか。"""
+        top_left = self._to_world(0, LEGEND_PX)
+        bottom_right = self._to_world(PLAN_W, PLAN_H)
+        key = (a.door, a.opening, pitch_mm, top_left, bottom_right)
+        if self._grid_cache is not None and self._grid_cache[0] == key:
+            return self._grid_cache[1]
+        ix = range(
+            math.ceil(top_left.x_mm / pitch_mm), math.floor(bottom_right.x_mm / pitch_mm) + 1
+        )
+        iy = range(
+            math.ceil(bottom_right.y_mm / pitch_mm), math.floor(top_left.y_mm / pitch_mm) + 1
+        )
+        points: list[tuple[Point, bool]] = []
+        if len(ix) * len(iy) <= MAX_GRID_POINTS:
+            for i in ix:
+                for j in iy:
+                    p = Point(i * pitch_mm, j * pitch_mm)
+                    try:
+                        ok = analyse(a.door, p, a.opening, steps=45).designable
+                    except ValueError:
+                        ok = False
+                    points.append((p, ok))
+        self._grid_cache = (key, points)
+        return points
+
+    def draw_grid(self, a: Analysis) -> None:
+        pitch = self.grid_pitch_mm()
+        if pitch is None:
+            return
+        points = self.grid_points(a, pitch)
+        if not points:
+            self._label(
+                PLAN_W / 2,
+                PLAN_H - 12,
+                "グリッドが細かすぎて描けません。間隔を広げてください。",
+                "#d33",
+            )
+            return
+        for p, ok in points:
+            x, y = self._to_canvas(p)
+            r = 2.5 if ok else 1.5
+            self.plan.create_oval(
+                x - r, y - r, x + r, y + r, fill="#3a9d4a" if ok else "#ccc", outline=""
+            )
 
     # ---- dimensions ------------------------------------------------------------------
 
@@ -569,36 +693,48 @@ class App:
         x, y = self._to_canvas(at)
         self._label(x + 8, y - 12, f"L = {length_mm:.1f}（{angle:.0f}°）", "#2a6fdb", anchor="w")
 
-        # 凡例と、図に出ている値のまとめ。
-        lines = [
-            ("入れた値（緑）", given),
-            (
-                f"r = {door.radius_mm:g} mm  e = {door.offset_mm:g} mm  θ = {door.open_deg:g}°",
-                given,
-            ),
-        ]
-        if self.mode.get() == "cylinder":
-            lines.append(
-                (
-                    f"シリンダ：縮めたピン間 {self._retracted_text()} mm"
-                    f"  ストローク {self.text('stroke')} mm",
-                    given,
-                )
+        self.draw_summary(a, found)
+
+    def draw_summary(self, a: Analysis, found: str) -> None:
+        """図の左上に、買うシリンダを決める値（出た値）だけを大きく出す。
+
+        入れた値の細かい数値は図の寸法線と下の欄に出す。
+        """
+        c = self.plan
+        if not a.designable:
+            c.create_text(8, 8, anchor="nw", fill="#d33", text="要るシリンダ")
+            c.create_text(
+                8, 26, anchor="nw", fill="#d33", font=("", 18, "bold"), text="設計できません"
             )
-        else:
-            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", given))
-        lines += [
-            ("出た値（橙）", found),
-            (
-                f"縮め {a.retracted_mm:.1f}  伸ばし {a.extended_mm:.1f}"
-                f"  ストローク {a.stroke_mm:.1f} mm",
-                found,
-            ),
-        ]
-        if self.mode.get() == "cylinder":
-            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", found))
-        for i, (text, colour) in enumerate(lines):
-            self._label(8, 8 + i * 16, text, colour, anchor="nw")
+            c.create_text(
+                8, 60, anchor="nw", fill="#d33", text="赤い線の支点。理由は下の欄の最初に"
+            )
+            return
+        c.create_text(8, 8, anchor="nw", fill=found, text="要るシリンダ（出た値）")
+        c.create_text(
+            8,
+            26,
+            anchor="nw",
+            fill=found,
+            font=("", 18, "bold"),
+            text=f"ストローク {a.stroke_mm:.1f} mm",
+        )
+        c.create_text(
+            8,
+            58,
+            anchor="nw",
+            fill=found,
+            font=("", 12, "bold"),
+            text=f"ピン間：縮め {a.retracted_mm:.1f} mm ／ 伸ばし {a.extended_mm:.1f} mm",
+        )
+        where = (
+            f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm に置く"
+            if self.mode.get() == "cylinder"
+            else "入れた値は図の緑の寸法と下の欄に"
+        )
+        if self.suggested_retracted is not None:
+            where += "（縮めピン間は空欄なので仮の値）"
+        c.create_text(8, 82, anchor="nw", fill="#777", text=where)
 
     def draw_plot(self, a: Analysis, angle: float) -> None:
         c = self.plot
@@ -649,6 +785,9 @@ class App:
 
     def _move_pivot(self, event: tk.Event[tk.Canvas]) -> None:
         p = self._to_world(event.x, event.y)
+        pitch = self.grid_pitch_mm()
+        if pitch is not None:
+            p = snap(p, pitch)
         self.mode.set("pivot")
         # One write per variable: each write runs update(), and the view stays
         # fixed while dragging so the pivot does not run away from the mouse.
