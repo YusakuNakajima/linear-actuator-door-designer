@@ -155,7 +155,8 @@ class Analysis:
         ヘッド・クレビス・ロッド先金具の分が足されて、さらに長い（その分は型番ごとに
         カタログで違うので、ここでは足さない）。これは下限の確かめだけ。
         """
-        return self.stroke_mm <= self.retracted_mm
+        # 1e-6 mm は計算の丸めの分（ストローク＝ピン間ちょうどの境目を落とさない）。
+        return self.stroke_mm <= self.retracted_mm + 1e-6
 
     @property
     def designable(self) -> bool:

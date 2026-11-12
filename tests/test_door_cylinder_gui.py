@@ -35,6 +35,11 @@ SCRIPT = textwrap.dedent(
     assert any("r（回転半径）= 300" in t for t in labels), labels
     assert any("閉のピン間" in t for t in labels) and any("開のピン間" in t for t in labels)
     assert any("θ（開き角）= 90" in t for t in labels)
+    # What to buy stands out: stroke and pin-to-pin lengths, first in the text too.
+    assert any(t.startswith("ストローク 350.0 mm") for t in labels), labels
+    assert any(t.startswith("ピン間：縮め") for t in labels), labels
+    assert app.result.get("1.0", "1.end").startswith("■ 要るシリンダ：ストローク 350.0 mm")
+    assert "入れた値：回転半径 r 300 mm" in app.result.get("1.0", "end")
 
     app.vars["retracted"].set("500")
     assert app.analysis is not None

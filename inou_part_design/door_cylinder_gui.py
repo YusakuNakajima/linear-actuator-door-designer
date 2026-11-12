@@ -312,6 +312,13 @@ class App:
                 lines.append(f"■ {self.problem}")
                 lines += [f"・{t}" for t in a.problems()]
                 lines.append("")
+            else:
+                lines += [
+                    f"■ 要るシリンダ：ストローク {a.stroke_mm:.1f} mm、"
+                    f"ピン間 縮め {a.retracted_mm:.1f} mm ／ 伸ばし {a.extended_mm:.1f} mm"
+                    + ("（縮めピン間は仮の値）" if self.suggested_retracted is not None else ""),
+                    "",
+                ]
             lines += notes
             lines += self.describe(a)
         except ValueError as e:
@@ -323,8 +330,8 @@ class App:
         self.result.insert("1.0", "\n".join(lines))
         self.result.configure(state="disabled")
         self.result.tag_configure("problem", foreground="#d33", font=("", 10, "bold"))
-        if self.problem:
-            self.result.tag_add("problem", "1.0", "1.end")
+        self.result.tag_configure("buy", foreground="#b35c00", font=("", 11, "bold"))
+        self.result.tag_add("problem" if self.problem else "buy", "1.0", "1.end")
         if self.analysis:
             self.slider.configure(to=self.analysis.door.open_deg)
             if self.angle.get() > self.analysis.door.open_deg:
@@ -354,6 +361,19 @@ class App:
                 "（30° は目安で、根拠のある閾値ではありません）。"
             )
         out += self.describe_forces(a)
+        d = a.door
+        given = (
+            f"入れた値：回転半径 r {d.radius_mm:g} mm、オフセット e {d.offset_mm:g} mm、"
+            f"開き角 θ {d.open_deg:g}°、"
+        )
+        if self.mode.get() == "cylinder":
+            given += (
+                f"縮めたときのピン間 {self._retracted_text()} mm、"
+                f"ストローク {self.text('stroke')} mm"
+            )
+        else:
+            given += f"支点 ({a.pivot.x_mm:g}, {a.pivot.y_mm:g}) mm"
+        out += ["", given]
         return out
 
     def describe_forces(self, a: Analysis) -> list[str]:
@@ -493,14 +513,6 @@ class App:
         self.angle_label.configure(
             text=f"開き角 {angle:.1f}°：ピン間 {length:.1f} mm、腕 {arm:.1f} mm"
         )
-        if self.problem:
-            self._label(
-                PLAN_W / 2,
-                LEGEND_PX,
-                f"{self.problem}（赤い線の支点）。理由は下の欄の最初に",
-                "#d33",
-                anchor="n",
-            )
         self.draw_plot(a, angle)
 
     def grid_points(self, a: Analysis, pitch_mm: float) -> list[tuple[Point, bool]]:
@@ -681,36 +693,48 @@ class App:
         x, y = self._to_canvas(at)
         self._label(x + 8, y - 12, f"L = {length_mm:.1f}（{angle:.0f}°）", "#2a6fdb", anchor="w")
 
-        # 凡例と、図に出ている値のまとめ。
-        lines = [
-            ("入れた値（緑）", given),
-            (
-                f"r = {door.radius_mm:g} mm  e = {door.offset_mm:g} mm  θ = {door.open_deg:g}°",
-                given,
-            ),
-        ]
-        if self.mode.get() == "cylinder":
-            lines.append(
-                (
-                    f"シリンダ：縮めたピン間 {self._retracted_text()} mm"
-                    f"  ストローク {self.text('stroke')} mm",
-                    given,
-                )
+        self.draw_summary(a, found)
+
+    def draw_summary(self, a: Analysis, found: str) -> None:
+        """図の左上に、買うシリンダを決める値（出た値）だけを大きく出す。
+
+        入れた値の細かい数値は図の寸法線と下の欄に出す。
+        """
+        c = self.plan
+        if not a.designable:
+            c.create_text(8, 8, anchor="nw", fill="#d33", text="要るシリンダ")
+            c.create_text(
+                8, 26, anchor="nw", fill="#d33", font=("", 18, "bold"), text="設計できません"
             )
-        else:
-            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", given))
-        lines += [
-            ("出た値（橙）", found),
-            (
-                f"縮め {a.retracted_mm:.1f}  伸ばし {a.extended_mm:.1f}"
-                f"  ストローク {a.stroke_mm:.1f} mm",
-                found,
-            ),
-        ]
-        if self.mode.get() == "cylinder":
-            lines.append((f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm", found))
-        for i, (text, colour) in enumerate(lines):
-            self._label(8, 8 + i * 16, text, colour, anchor="nw")
+            c.create_text(
+                8, 60, anchor="nw", fill="#d33", text="赤い線の支点。理由は下の欄の最初に"
+            )
+            return
+        c.create_text(8, 8, anchor="nw", fill=found, text="要るシリンダ（出た値）")
+        c.create_text(
+            8,
+            26,
+            anchor="nw",
+            fill=found,
+            font=("", 18, "bold"),
+            text=f"ストローク {a.stroke_mm:.1f} mm",
+        )
+        c.create_text(
+            8,
+            58,
+            anchor="nw",
+            fill=found,
+            font=("", 12, "bold"),
+            text=f"ピン間：縮め {a.retracted_mm:.1f} mm ／ 伸ばし {a.extended_mm:.1f} mm",
+        )
+        where = (
+            f"支点 ({a.pivot.x_mm:.0f}, {a.pivot.y_mm:.0f}) mm に置く"
+            if self.mode.get() == "cylinder"
+            else "入れた値は図の緑の寸法と下の欄に"
+        )
+        if self.suggested_retracted is not None:
+            where += "（縮めピン間は空欄なので仮の値）"
+        c.create_text(8, 82, anchor="nw", fill="#777", text=where)
 
     def draw_plot(self, a: Analysis, angle: float) -> None:
         c = self.plot
