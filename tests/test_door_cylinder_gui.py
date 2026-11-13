@@ -22,30 +22,58 @@ SCRIPT = textwrap.dedent(
     text = app.result.get("1.0", "end")
     assert "ストローク" in text, text
     assert app.analysis is not None and app.analysis.works
+    assert app.buyable, text  # the first example fits the assumed CG1
+    assert "前提：買いやすい SMC CG1" in text
 
     app.miniflex600_example()
-    # The example's cylinder has no retracted pin-to-pin length: suggested, not refused.
+    # The retracted pin-to-pin length is blank: it comes from the assumed CG1 φ32,
+    # body 131 + 30 - 10.5 = 150.5 mm plus the 350 mm stroke.
     text = app.result.get("1.0", "end")
     assert "入力を確かめてください" not in text, text
-    assert "空欄" in text and app.suggested_retracted is not None
+    assert app.cg1_retracted is not None and abs(app.cg1_retracted - 500.5) < 1e-9
     assert app.analysis is not None and app.analysis.works
     assert abs(app.analysis.stroke_mm - 350) < 1e-6
+    assert abs(app.analysis.retracted_mm - 500.5) < 1e-6
+    assert app.buyable and app.range is not None
     plan = app.plan
     labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
     # MiniFlex600: door 395 mm wide, pin 20 mm in from the edge.
     assert any("r（回転半径）= 375" in t for t in labels), labels
     assert any("閉のピン間" in t for t in labels) and any("開のピン間" in t for t in labels)
     assert any("θ（開き角）= 90" in t for t in labels)
-    # What to buy stands out: stroke and pin-to-pin lengths, first in the text too.
-    assert any(t.startswith("ストローク 350.0 mm") for t in labels), labels
-    assert any(t.startswith("ピン間：縮め") for t in labels), labels
-    assert app.result.get("1.0", "1.end").startswith("■ 要るシリンダ：ストローク 350.0 mm")
+    # What to buy stands out: the stroke to buy and how much of it is used.
+    assert any(t.startswith("ストローク 350 mm（受注生産）") for t in labels), labels
+    assert any(t.startswith("使用率 100%") for t in labels), labels
+    head = app.result.get("1.0", "1.end")
+    assert head.startswith("■ 買うシリンダ：CG1 φ32"), head
+    assert "ストローク 350 mm（受注生産）、ストローク使用率 100%" in head, head
     assert "入れた値：回転半径 r 375 mm" in app.result.get("1.0", "end")
 
     app.vars["retracted"].set("500")
     assert app.analysis is not None
     assert abs(app.analysis.stroke_mm - 350) < 1e-6
     assert abs(app.analysis.retracted_mm - 500) < 1e-6
+    # 500 mm between the pins cannot hold a CG1 φ32 with a 350 mm stroke (500.5 needed).
+    assert not app.buyable
+    assert "が付きません" in app.result.get("1.0", "1.end")
+    app.vars["retracted"].set("")
+
+    # Forces use the assumed CG1's bore and rod: φ32 pushes 0.5·π·32²/4 = 402.1 N.
+    app.vars["torque"].set("3")
+    app.vars["pressure"].set("0.5")
+    assert "理論推力 402.1 N" in app.result.get("1.0", "end")
+
+    # Candidate layouts: best ones (open at the stroke end) first; choosing one sets it.
+    rows = app.candidates.get_children()
+    assert rows and app.candidates.set(rows[0], "kind") == "最有力"
+    app.candidates.selection_set(rows[0])
+    app._choose_candidate()
+    assert app.mode.get() == "pivot" and app.buyable
+    chosen = app._layouts[0]
+    assert abs(app.analysis.pivot.x_mm - chosen.pivot.x_mm) < 0.06
+    stroke, _ = app.range.pick()
+    assert abs(app.range.usage(stroke) - chosen.usage) < 0.01
+    app.mode.set("cylinder")
 
     app.mode.set("pivot")
     app.update()
