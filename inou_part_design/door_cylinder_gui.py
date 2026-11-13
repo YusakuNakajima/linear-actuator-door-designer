@@ -67,10 +67,20 @@ def wheel_zoom_factor(delta: int, windowing: str) -> float:
 # 図に描くグリッドの点の数の上限。これより多いと描かない（間隔を広げてもらう）。
 MAX_GRID_POINTS = 1600
 
-# 前に選んだ部品（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの文書）。
-# CDG1CA32-350Z1-M9BWL：内径 32 mm、ストローク 350 mm、1山クレビス形。
-# 縮めたときのピン間とロッド径はその文書に無いので、SMC のカタログを見て入れる。
-PREVIOUS_PART = {"bore": "32", "stroke": "350"}
+# MiniFlex600 のドア開けの例（ユーザーのセル）。
+# シリンダ：CDG1CA32-350Z1-M9BWL（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの
+#   文書）。内径 32 mm、ストローク 350 mm、1山クレビス形。縮めたときのピン間とロッド径は
+#   その文書に無いので、SMC のカタログか実物から入れる。
+# 扉：幅（蝶番から先端まで）395 mm、ロッド先のピンは先端から 20 mm 内側
+#   （2026-11-13 にユーザーがチャットで）。回転半径はその差の 375 mm。
+#   開き角とオフセットは聞いていないので、入っている値のままにする。
+MINIFLEX600_DOOR_WIDTH_MM = 395.0
+MINIFLEX600_PIN_FROM_EDGE_MM = 20.0
+MINIFLEX600_EXAMPLE = {
+    "radius": f"{MINIFLEX600_DOOR_WIDTH_MM - MINIFLEX600_PIN_FROM_EDGE_MM:g}",
+    "bore": "32",
+    "stroke": "350",
+}
 
 Anchor = Literal["nw", "n", "ne", "w", "center", "e", "sw", "s", "se"]
 
@@ -209,8 +219,15 @@ class App:
         row += 1
 
         ttk.Button(
-            form, text="前回の部品を入れる（CDG1CA32-350Z1）", command=self.previous_part
+            form, text="MiniFlex600 のドア開けの例を入れる", command=self.miniflex600_example
         ).grid(row=row, column=0, columnspan=3, sticky="we", pady=(10, 0))
+        row += 1
+        ttk.Label(
+            form,
+            text="扉の幅 395 mm、ピンは先端から 20 mm（r = 375）\n"
+            "シリンダ CDG1CA32-350Z1（φ32、ストローク 350）",
+            foreground="#777",
+        ).grid(row=row, column=0, columnspan=3, sticky="w")
         row += 1
 
         self.plan = tk.Canvas(right, width=PLAN_W, height=PLAN_H, background="white")
@@ -237,12 +254,8 @@ class App:
         self.slider.grid(row=1, column=0, sticky="we")
         self.angle_label = ttk.Label(right, text="")
         self.angle_label.grid(row=2, column=0, sticky="w")
-        view_bar = ttk.Frame(right)
-        view_bar.grid(row=2, column=0, sticky="e")
-        ttk.Label(
-            view_bar, text="右か Shift＋ドラッグで移動・スクロールで拡大縮小", foreground="#777"
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(view_bar, text="全体を表示", command=self.fit_all).pack(side="left")
+        # 操作の説明は図の右上に書く（ここに置くと開き角の表示と重なる）。
+        ttk.Button(right, text="全体を表示", command=self.fit_all).grid(row=2, column=0, sticky="e")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
         self.result = tk.Text(right, width=80, height=13, wrap="word")
@@ -257,9 +270,9 @@ class App:
     def text(self, key: str) -> str:
         return self.vars[key].get()
 
-    def previous_part(self) -> None:
-        self.vars["bore"].set(PREVIOUS_PART["bore"])
-        self.vars["stroke"].set(PREVIOUS_PART["stroke"])
+    def miniflex600_example(self) -> None:
+        for key, value in MINIFLEX600_EXAMPLE.items():
+            self.vars[key].set(value)
         self.mode.set("cylinder")
         self.update()
 
@@ -555,7 +568,8 @@ class App:
             8,
             anchor="ne",
             fill="#777",
-            text="上から見た図\n+x：閉じた扉の向き\n+y：扉が開く側",
+            text="上から見た図\n+x：閉じた扉の向き\n+y：扉が開く側\n"
+            "右か Shift＋ドラッグ：移動\nスクロール：拡大縮小",
         )
 
         arm = at.x_mm * uy - at.y_mm * ux

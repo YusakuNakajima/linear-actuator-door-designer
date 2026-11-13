@@ -23,8 +23,8 @@ SCRIPT = textwrap.dedent(
     assert "ストローク" in text, text
     assert app.analysis is not None and app.analysis.works
 
-    app.previous_part()
-    # The previous part has no retracted pin-to-pin length: it is suggested, not refused.
+    app.miniflex600_example()
+    # The example's cylinder has no retracted pin-to-pin length: suggested, not refused.
     text = app.result.get("1.0", "end")
     assert "入力を確かめてください" not in text, text
     assert "空欄" in text and app.suggested_retracted is not None
@@ -32,14 +32,15 @@ SCRIPT = textwrap.dedent(
     assert abs(app.analysis.stroke_mm - 350) < 1e-6
     plan = app.plan
     labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
-    assert any("r（回転半径）= 300" in t for t in labels), labels
+    # MiniFlex600: door 395 mm wide, pin 20 mm in from the edge.
+    assert any("r（回転半径）= 375" in t for t in labels), labels
     assert any("閉のピン間" in t for t in labels) and any("開のピン間" in t for t in labels)
     assert any("θ（開き角）= 90" in t for t in labels)
     # What to buy stands out: stroke and pin-to-pin lengths, first in the text too.
     assert any(t.startswith("ストローク 350.0 mm") for t in labels), labels
     assert any(t.startswith("ピン間：縮め") for t in labels), labels
     assert app.result.get("1.0", "1.end").startswith("■ 要るシリンダ：ストローク 350.0 mm")
-    assert "入れた値：回転半径 r 300 mm" in app.result.get("1.0", "end")
+    assert "入れた値：回転半径 r 375 mm" in app.result.get("1.0", "end")
 
     app.vars["retracted"].set("500")
     assert app.analysis is not None
