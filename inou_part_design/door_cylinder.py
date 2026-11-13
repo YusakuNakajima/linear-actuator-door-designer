@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 Opening = Literal["extend", "retract"]
-"""シリンダが伸びて扉を開けるか（動画の機構）、縮んで開けるか。"""
+"""シリンダが伸びて扉を開けるか、縮んで開けるか。"""
 
 
 @dataclass(frozen=True)
