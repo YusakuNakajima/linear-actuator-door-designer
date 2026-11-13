@@ -43,6 +43,27 @@ EXAMPLE = {
     "grid": "50",
 }
 
+# ホイール1目盛り（Windows・Linux のマウス、delta は 120 の倍数）で何倍にするか。
+WHEEL_NOTCH_ZOOM = 1.2
+# Mac（aqua）のトラックパッドとマウスは細かい delta を何回も送る。1単位あたりの倍率。
+AQUA_UNIT_ZOOM = 1.02
+# 1回のイベントで変える倍率の上限（トラックパッドの勢いで飛ばないように）。
+MAX_EVENT_ZOOM = 1.25
+
+
+def wheel_zoom_factor(delta: int, windowing: str) -> float:
+    """``<MouseWheel>`` の ``delta`` から拡大の倍率を出す。上へ（正）で拡大。
+
+    Windows と Tk 9 の X11 は1目盛り 120。Mac の Tk 8.6 は2本指スクロールで小さな
+    delta を連続で送るので、そのまま1目盛りとすると一気に拡大してしまう。
+    """
+    if windowing == "aqua" and abs(delta) < 120:
+        factor = AQUA_UNIT_ZOOM**delta
+    else:
+        factor = WHEEL_NOTCH_ZOOM ** (delta / 120)
+    return min(MAX_EVENT_ZOOM, max(1 / MAX_EVENT_ZOOM, factor))
+
+
 # 図に描くグリッドの点の数の上限。これより多いと描かない（間隔を広げてもらう）。
 MAX_GRID_POINTS = 1600
 
@@ -202,9 +223,14 @@ class App:
             self.plan.bind(f"<ButtonPress-{button}>", self._pan_start)
             self.plan.bind(f"<B{button}-Motion>", self._pan)
             self.plan.bind(f"<ButtonRelease-{button}>", self._pan_end)
-        self.plan.bind("<MouseWheel>", self._wheel)  # Windows・macOS
-        self.plan.bind("<Button-4>", lambda e: self._zoom(e.x, e.y, 1.2))  # X11
-        self.plan.bind("<Button-5>", lambda e: self._zoom(e.x, e.y, 1 / 1.2))
+        # Shift＋左ドラッグでも動かす（Mac のトラックパッドでは右ドラッグがしにくい）。
+        self.plan.bind("<Shift-ButtonPress-1>", self._pan_start)
+        self.plan.bind("<Shift-B1-Motion>", self._pan)
+        self.plan.bind("<MouseWheel>", self._wheel)  # Windows・macOS・Tk 9 の X11
+        # 横のスクロール（Mac は Shift 付きで届く）では拡大しない。
+        self.plan.bind("<Shift-MouseWheel>", lambda e: "break")
+        self.plan.bind("<Button-4>", lambda e: self._zoom(e.x, e.y, WHEEL_NOTCH_ZOOM))  # X11
+        self.plan.bind("<Button-5>", lambda e: self._zoom(e.x, e.y, 1 / WHEEL_NOTCH_ZOOM))
         self.slider = ttk.Scale(
             right, from_=0, to=90, variable=self.angle, command=lambda _: self.draw()
         )
@@ -213,9 +239,9 @@ class App:
         self.angle_label.grid(row=2, column=0, sticky="w")
         view_bar = ttk.Frame(right)
         view_bar.grid(row=2, column=0, sticky="e")
-        ttk.Label(view_bar, text="右ドラッグで移動・ホイールで拡大縮小", foreground="#777").pack(
-            side="left", padx=(0, 6)
-        )
+        ttk.Label(
+            view_bar, text="右か Shift＋ドラッグで移動・スクロールで拡大縮小", foreground="#777"
+        ).pack(side="left", padx=(0, 6))
         ttk.Button(view_bar, text="全体を表示", command=self.fit_all).pack(side="left")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
@@ -804,6 +830,9 @@ class App:
             self._move_pivot(event)
 
     def _release(self, _event: tk.Event[tk.Canvas]) -> None:
+        self._pan_from = None  # Shift＋ドラッグで動かしていたとき
+        if not self._dragging:
+            return
         self._dragging = False
         # 自動で合わせている間は、支点が図の外へ出たら全体が見えるように合わせ直す。
         a = self.analysis
@@ -847,7 +876,8 @@ class App:
         self._pan_from = None
 
     def _wheel(self, event: tk.Event[tk.Canvas]) -> None:
-        self._zoom(event.x, event.y, 1.2 if event.delta > 0 else 1 / 1.2)
+        windowing = str(self.root.tk.call("tk", "windowingsystem"))
+        self._zoom(event.x, event.y, wheel_zoom_factor(int(event.delta), windowing))
 
     def _zoom(self, x: float, y: float, factor: float) -> None:
         """カーソルの下の点を動かさずに ``factor`` 倍する。"""
@@ -855,6 +885,8 @@ class App:
             return
         before = self._to_world(x, y)
         scale, cx, cy = self._view
+        # 1 mm が 0.01〜50 px の間に収める（行き過ぎて何も見えなくならないように）。
+        factor = min(50 / scale, max(0.01 / scale, factor))
         self._view = (scale * factor, cx, cy)
         after = self._to_world(x, y)
         self._manual_view = True
