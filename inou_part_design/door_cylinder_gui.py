@@ -217,7 +217,7 @@ class App:
         row += 1
 
         heading("シリンダの動き")
-        radio(self.opening, "extend", "伸びて開く（動画の機構）")
+        radio(self.opening, "extend", "伸びて開く")
         radio(self.opening, "retract", "縮んで開く")
 
         heading("前提のシリンダ（買いやすい SMC CG1 とする）")
