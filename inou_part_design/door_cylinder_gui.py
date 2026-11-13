@@ -326,11 +326,19 @@ class App:
         self.angle_label = ttk.Label(right, text="")
         self.angle_label.grid(row=2, column=0, sticky="w")
         # 操作の説明は図の右上に書く（ここに置くと開き角の表示と重なる）。
-        ttk.Button(right, text="全体を表示", command=self.fit_all).grid(row=2, column=0, sticky="e")
+        buttons = ttk.Frame(right)
+        buttons.grid(row=2, column=0, sticky="e")
+        # 下の欄（結果・配置の候補）は閉じて、図を広く使えるようにする。
+        self.messages_button = ttk.Button(
+            buttons, text="下の欄を閉じる", command=self.toggle_messages
+        )
+        self.messages_button.pack(side="left", padx=(0, 6))
+        ttk.Button(buttons, text="全体を表示", command=self.fit_all).pack(side="left")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
         tabs = ttk.Notebook(right)
         tabs.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
+        self.messages_open = True
         self.result = tk.Text(tabs, width=80, height=11, wrap="word")
         tabs.add(self.result, text="結果")
         pick = ttk.Frame(tabs)
@@ -1093,6 +1101,16 @@ class App:
         return True
 
     # ---- moving and zooming the plan --------------------------------------------------
+
+    def toggle_messages(self) -> None:
+        """下の欄（結果・配置の候補）を閉じる・開く。閉じても計算は続ける。"""
+        self.messages_open = not self.messages_open
+        if self.messages_open:
+            self.tabs.grid()
+            self.messages_button.configure(text="下の欄を閉じる")
+        else:
+            self.tabs.grid_remove()
+            self.messages_button.configure(text="下の欄を開く")
 
     def fit_all(self) -> None:
         """手で動かした図をやめ、全体が入るように合わせ直す。"""

@@ -152,6 +152,17 @@ SCRIPT = textwrap.dedent(
     assert not app._manual_view and app._shows_whole(app.analysis)
     app.vars["offset"].set("0")
 
+    # The messages below can be closed and opened again; results keep updating.
+    app.toggle_messages()
+    assert not app.messages_open and not app.tabs.grid_info()
+    assert app.messages_button.cget("text") == "下の欄を開く"
+    app.vars["offset"].set("1")
+    assert "入れた値：回転半径" in app.result.get("1.0", "end")
+    app.toggle_messages()
+    assert app.messages_open and app.tabs.grid_info()
+    assert app.messages_button.cget("text") == "下の欄を閉じる"
+    app.vars["offset"].set("0")
+
     app.vars["radius"].set("abc")
     assert "入力を確かめてください" in app.result.get("1.0", "end")
     root.destroy()
