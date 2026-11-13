@@ -112,6 +112,13 @@ SCRIPT = textwrap.dedent(
     panned = app._view
     app.vars["offset"].set("5")  # an input change keeps the hand-set view
     assert app._view == panned
+    # Shift + left drag moves the plan too (for a Mac trackpad), without moving the pivot.
+    pivot_before, view_before = app.analysis.pivot, app._view
+    app._pan_start(e)
+    e.x, e.y = e.x + 30, e.y
+    app._pan(e)
+    app._release(e)
+    assert app.analysis.pivot == pivot_before and app._view[1] < view_before[1]
     app.fit_all()
     assert not app._manual_view and app._shows_whole(app.analysis)
     app.vars["offset"].set("0")
