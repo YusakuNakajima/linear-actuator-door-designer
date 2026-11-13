@@ -64,6 +64,28 @@ def wheel_zoom_factor(delta: int, windowing: str) -> float:
     return min(MAX_EVENT_ZOOM, max(1 / MAX_EVENT_ZOOM, factor))
 
 
+# Tk 9 のトラックパッド（<TouchpadScroll>）で、縦に 1 px 動かすごとの倍率。
+TOUCHPAD_PX_ZOOM = 1.01
+
+
+def touchpad_deltas_px(delta: int) -> tuple[int, int]:
+    """``<TouchpadScroll>`` の ``%D`` を横・縦の量（px）に分ける。
+
+    Tk 9 は横を上位 16 bit、縦を下位 16 bit（符号付き）に詰めて送る。Tk の
+    ``tk::PreciseScrollDeltas`` と同じ分け方（TIP 684）。
+    """
+    dx = delta >> 16
+    low = delta & 0xFFFF
+    dy = low if low < 0x8000 else low - 0x10000
+    return dx, dy
+
+
+def touchpad_zoom_factor(dy_px: int) -> float:
+    """トラックパッドの縦の量から拡大の倍率を出す。上へ（正）で拡大。"""
+    factor = TOUCHPAD_PX_ZOOM**dy_px
+    return min(MAX_EVENT_ZOOM, max(1 / MAX_EVENT_ZOOM, factor))
+
+
 # 図に描くグリッドの点の数の上限。これより多いと描かない（間隔を広げてもらう）。
 MAX_GRID_POINTS = 1600
 
@@ -229,6 +251,10 @@ class App:
         self.plan.bind("<MouseWheel>", self._wheel)  # Windows・macOS・Tk 9 の X11
         # 横のスクロール（Mac は Shift 付きで届く）では拡大しない。
         self.plan.bind("<Shift-MouseWheel>", lambda e: "break")
+        if tk.TkVersion >= 9.0:
+            # Tk 9 の Mac では、トラックパッドの2本指スクロールは <MouseWheel> でなく
+            # <TouchpadScroll> で届く（Tk 8.6 にはこのイベントが無いので結ばない）。
+            self.plan.bind("<TouchpadScroll>", self._touchpad)
         self.plan.bind("<Button-4>", lambda e: self._zoom(e.x, e.y, WHEEL_NOTCH_ZOOM))  # X11
         self.plan.bind("<Button-5>", lambda e: self._zoom(e.x, e.y, 1 / WHEEL_NOTCH_ZOOM))
         self.slider = ttk.Scale(
@@ -878,6 +904,11 @@ class App:
     def _wheel(self, event: tk.Event[tk.Canvas]) -> None:
         windowing = str(self.root.tk.call("tk", "windowingsystem"))
         self._zoom(event.x, event.y, wheel_zoom_factor(int(event.delta), windowing))
+
+    def _touchpad(self, event: tk.Event[tk.Canvas]) -> None:
+        _dx, dy = touchpad_deltas_px(int(event.delta))
+        if dy:  # 横だけの動きでは拡大しない
+            self._zoom(event.x, event.y, touchpad_zoom_factor(dy))
 
     def _zoom(self, x: float, y: float, factor: float) -> None:
         """カーソルの下の点を動かさずに ``factor`` 倍する。"""
