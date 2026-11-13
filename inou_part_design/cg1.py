@@ -87,6 +87,12 @@ CG1 = {
 }
 
 
+# ロッド先のナックルのねじ込み量で、縮めたときのピン間（本体の分）を前後に変えられる量。
+# 2026-11-13 にユーザーが「5 mm くらいは許容」と決めた値で、カタログの値ではない。
+# 実物のロッドのねじの長さ・ナットの厚みで確かめる。
+ADJUST_MM = 5.0
+
+
 @dataclass(frozen=True)
 class StrokeRange:
     """ある支点に付けられる CG1 のストロークの範囲。
@@ -96,21 +102,52 @@ class StrokeRange:
     ``body + s <= short`` かつ ``body + 2s >= long``、つまり
     ``(long - body) / 2 <= s <= short - body`` なら付く。
     下限では長い端が、上限では短い端がストロークの端になる。
+
+    ナックルのねじ込みで本体の分を d（|d| <= ``ADJUST_MM``）変えられるとして、
+    ``body + d`` で上の式を満たす d があれば、そのストロークも付くとする。
     """
 
     cylinder: Cg1
     short_mm: float
     """ピン間の短い方（閉と開のうち）。"""
+    long_mm: float
     need_mm: float
     """開けるのに要るストローク（閉と開のピン間の差）。"""
     shortest_mm: float
+    """調整なしで付く最短のストローク（長い端がストロークの端）。"""
     longest_mm: float
+    """調整なしで付く最長のストローク（短い端がストロークの端）。"""
     open_at_end_mm: float
     """開いたときにストロークの端（伸び切り・縮み切り）になるストローク。"""
     closed_at_end_mm: float
+    adjust_mm: float = ADJUST_MM
+
+    def adjustment(self, stroke_mm: float) -> float | None:
+        """ストローク ``stroke_mm`` を付けるのに要る、本体の分の変え方（mm）。
+
+        正ならねじ込みを浅く（ピン間を長く）、負なら深く。0 に最も近い値。付かなければ None。
+        """
+        body = self.cylinder.body_mm
+        low = max(-self.adjust_mm, self.long_mm - body - 2 * stroke_mm)
+        high = min(self.adjust_mm, self.short_mm - body - stroke_mm)
+        if stroke_mm > self.cylinder.max_stroke_mm or low > high + 1e-6:
+            return None
+        return min(max(0.0, low), high)
+
+    def bounds(self) -> tuple[float, float]:
+        """ねじ込みの調整を入れて付くストロークの下限・上限。"""
+        body = self.cylinder.body_mm
+        low = max(self.need_mm, (self.long_mm - body - self.adjust_mm) / 2)
+        high = min(self.short_mm - body + self.adjust_mm, float(self.cylinder.max_stroke_mm))
+        return low, high
 
     @property
     def fits(self) -> bool:
+        low, high = self.bounds()
+        return low <= high + 1e-6 and high > 0
+
+    @property
+    def fits_without_adjusting(self) -> bool:
         return self.shortest_mm <= self.longest_mm + 1e-6 and self.longest_mm > 0
 
     def usage(self, stroke_mm: float) -> float:
@@ -118,22 +155,21 @@ class StrokeRange:
         return self.need_mm / stroke_mm
 
     def standard_strokes(self) -> list[int]:
-        return [
-            s
-            for s in self.cylinder.standard_strokes_mm
-            if self.shortest_mm - 1e-6 <= s <= self.longest_mm + 1e-6
-        ]
+        return [s for s in self.cylinder.standard_strokes_mm if self.adjustment(s) is not None]
 
     def pick(self) -> tuple[float, bool]:
         """買うストロークと、それが標準ストロークか。
 
-        開いたときにストロークの端になる長さに最も近い標準ストロークを選ぶ。範囲に
-        標準が無ければ、その長さを 1 mm に丸めて受注生産とする。
+        付く標準ストロークがあれば、開いたときにストロークの端になる長さに最も近いもの。
+        無ければ、その長さを 1 mm に丸め、付く範囲に収めて受注生産とする。
         """
         standard = self.standard_strokes()
         if standard:
             return float(min(standard, key=lambda s: abs(s - self.open_at_end_mm))), True
-        return float(round(self.open_at_end_mm)), False
+        low, high = self.bounds()
+        stroke = float(round(self.open_at_end_mm))
+        stroke = min(max(stroke, float(math.ceil(low - 1e-6))), float(math.floor(high + 1e-6)))
+        return stroke, False
 
 
 def stroke_range(a: Analysis, cylinder: Cg1) -> StrokeRange:
@@ -144,6 +180,7 @@ def stroke_range(a: Analysis, cylinder: Cg1) -> StrokeRange:
     return StrokeRange(
         cylinder=cylinder,
         short_mm=short,
+        long_mm=long,
         need_mm=a.stroke_mm,
         shortest_mm=long_end,
         longest_mm=min(short_end, float(cylinder.max_stroke_mm)),
