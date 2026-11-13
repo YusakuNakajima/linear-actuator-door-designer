@@ -164,6 +164,7 @@ class App:
         self._layouts_key: object = None
         self._layouts: list[Layout] = []
         self.problem: str | None = None  # 設計できないときの見出し
+        self.problem_reason: str | None = None  # その理由（図の下に出す）
         self._view: tuple[float, float, float] | None = None  # scale, cx, cy
         self._dragging = False
         self.snap = tk.BooleanVar(value=True)
@@ -328,17 +329,19 @@ class App:
         # 操作の説明は図の右上に書く（ここに置くと開き角の表示と重なる）。
         buttons = ttk.Frame(right)
         buttons.grid(row=2, column=0, sticky="e")
-        # 下の欄（結果・配置の候補）は閉じて、図を広く使えるようにする。
-        self.messages_button = ttk.Button(
-            buttons, text="下の欄を閉じる", command=self.toggle_messages
+        # 計算の詳細（結果の全文・配置の候補）は確かめ用なので、初めは閉じておく。
+        # 買うシリンダと設計できない理由は図の上に出るので、閉じていても分かる。
+        self.details_button = ttk.Button(
+            buttons, text="計算の詳細を開く", command=self.toggle_details
         )
-        self.messages_button.pack(side="left", padx=(0, 6))
+        self.details_button.pack(side="left", padx=(0, 6))
         ttk.Button(buttons, text="全体を表示", command=self.fit_all).pack(side="left")
         self.plot = tk.Canvas(right, width=PLOT_W, height=PLOT_H, background="white")
         self.plot.grid(row=3, column=0, sticky="we", pady=(6, 0))
         tabs = ttk.Notebook(right)
         tabs.grid(row=4, column=0, sticky="nsew", pady=(6, 0))
-        self.messages_open = True
+        tabs.grid_remove()
+        self.details_open = False
         self.result = tk.Text(tabs, width=80, height=11, wrap="word")
         tabs.add(self.result, text="結果")
         pick = ttk.Frame(tabs)
@@ -448,6 +451,7 @@ class App:
     def update(self) -> None:
         lines: list[str] = []
         self.problem = None
+        self.problem_reason = None
         self.analysis = None
         self.range = None
         self.buyable = False
@@ -467,12 +471,14 @@ class App:
             self.buyable = self._buyable(a)
             if not a.designable:
                 self.problem = "この支点では設計できません"
+                self.problem_reason = a.problems()[0] if a.problems() else None
                 lines.append(f"■ {self.problem}")
                 lines += [f"・{t}" for t in a.problems()]
                 lines.append("")
             elif not r.fits:
                 self.problem = f"この支点には {cyl.name} が付きません"
-                lines += [f"■ {self.problem}", f"・{self._why_not_fits(r)}", ""]
+                self.problem_reason = self._why_not_fits(r)
+                lines += [f"■ {self.problem}", f"・{self.problem_reason}", ""]
             else:
                 stroke, standard = r.pick()
                 lines += [
@@ -485,7 +491,8 @@ class App:
             lines += self.describe(a)
         except ValueError as e:
             self.problem = "設計できません"
-            lines.append(f"■ {self.problem}。入力を確かめてください：{e}")
+            self.problem_reason = f"入力を確かめてください：{e}"
+            lines.append(f"■ {self.problem}。{self.problem_reason}")
         lines += [
             "",
             CG1_ASSUMPTION.format(
@@ -688,11 +695,12 @@ class App:
             self.plan.create_text(
                 self._plan_w() / 2,
                 self._plan_h() / 2,
-                text=f"{self.problem or '設計できません'}\n理由は下の欄に出しています",
+                text=self.problem or "設計できません",
                 fill="#d33",
                 font=("", 16, "bold"),
                 justify="center",
             )
+            self.draw_reason()
             return
         self._fit(a)
         c = self.plan
@@ -957,9 +965,8 @@ class App:
             c.create_text(
                 8, 26, anchor="nw", fill="#d33", font=("", 18, "bold"), text="設計できません"
             )
-            c.create_text(
-                8, 60, anchor="nw", fill="#d33", text="赤い線の支点。理由は下の欄の最初に"
-            )
+            c.create_text(8, 60, anchor="nw", fill="#d33", text="赤い線の支点。理由は図の下に")
+            self.draw_reason()
             return
         stroke, standard = r.pick()
         c.create_text(
@@ -989,6 +996,26 @@ class App:
             text=f"L に付くストローク {r.shortest_mm:.0f}〜{r.longest_mm:.0f} mm"
             f"（ピン間 {a.retracted_mm:.0f}〜{a.extended_mm:.0f}）",
         )
+
+    def draw_reason(self) -> None:
+        """設計できない理由を図の下に出す（計算の詳細を閉じていても分かるように）。"""
+        if not self.problem_reason:
+            return
+        c = self.plan
+        item = c.create_text(
+            12,
+            self._plan_h() - 10,
+            anchor="sw",
+            width=self._plan_w() - 24,
+            fill="#d33",
+            text=self.problem_reason,
+        )
+        box = c.bbox(item)
+        if box:
+            patch = c.create_rectangle(
+                box[0] - 4, box[1] - 3, box[2] + 4, box[3] + 3, fill="white", outline="#d33"
+            )
+            c.tag_lower(patch, item)
 
     # ---- candidates ------------------------------------------------------------------
 
@@ -1102,15 +1129,15 @@ class App:
 
     # ---- moving and zooming the plan --------------------------------------------------
 
-    def toggle_messages(self) -> None:
-        """下の欄（結果・配置の候補）を閉じる・開く。閉じても計算は続ける。"""
-        self.messages_open = not self.messages_open
-        if self.messages_open:
+    def toggle_details(self) -> None:
+        """計算の詳細（結果の全文・配置の候補）を開く・閉じる。閉じても計算は続ける。"""
+        self.details_open = not self.details_open
+        if self.details_open:
             self.tabs.grid()
-            self.messages_button.configure(text="下の欄を閉じる")
+            self.details_button.configure(text="計算の詳細を閉じる")
         else:
             self.tabs.grid_remove()
-            self.messages_button.configure(text="下の欄を開く")
+            self.details_button.configure(text="計算の詳細を開く")
 
     def fit_all(self) -> None:
         """手で動かした図をやめ、全体が入るように合わせ直す。"""
