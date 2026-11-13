@@ -16,7 +16,7 @@ from collections.abc import Callable
 from tkinter import ttk
 from typing import Literal
 
-from .cg1 import CATALOGUE, CG1, Cg1, Layout, StrokeRange, layouts, stroke_range
+from .cg1 import ADJUST_MM, CATALOGUE, CG1, Cg1, Layout, StrokeRange, layouts, stroke_range
 from .door_cylinder import (
     Air,
     Analysis,
@@ -117,7 +117,9 @@ CG1_ASSUMPTION = (
     "縮めたときのピン間 ＝ 本体の分 ＋ ストローク で決めています（{name}：本体の分 "
     "{body:g} mm ＝ クレビスのピン中心からロッド先端 {z:g} ＋ ナックル {l1:g} − ねじ込み "
     "{a1:g}。" + CATALOGUE + " p.11・p.13 から。ねじ込み量は図からの読みで、ロッドエンド"
-    "ナットで数 mm 変わります）。実際に買う型番が違えば寸法も違うので、そのカタログで"
+    "ナットで数 mm 変わります）。ねじ込みで本体の分を ±{adj:g} mm は調整できるとして、"
+    "付くかどうかと標準ストロークかを判定しています（2026-11-13 に決めた許容で、"
+    "カタログの値ではありません）。実際に買う型番が違えば寸法も違うので、そのカタログで"
     "確かめてください。"
 )
 
@@ -501,6 +503,7 @@ class App:
                 z=cyl.clevis_z_mm,
                 l1=cyl.knuckle_l1_mm,
                 a1=cyl.knuckle_a1_mm,
+                adj=ADJUST_MM,
             ),
             "",
             DISCLAIMER,
@@ -560,17 +563,21 @@ class App:
         if r is None:
             return []
         cyl = r.cylinder
+        low, high = r.bounds()
         open_end = "伸び切り" if a.opening == "extend" else "縮み切り"
         closed_end = "縮み切り" if a.opening == "extend" else "伸び切り"
         out = [
             "",
-            f"ピン間 L に付く {cyl.name} のストローク：{r.shortest_mm:.1f}〜{r.longest_mm:.1f} mm",
-            f"   （短い方 {r.shortest_mm:.1f} mm なら全開で{open_end}、"
-            f"長い方 {r.longest_mm:.1f} mm なら全閉で{closed_end}。"
-            "あいだの長さは両端とも行き切らない）"
-            if a.opening == "extend"
-            else f"   （全開で{open_end}になるのは {r.open_at_end_mm:.1f} mm、"
-            f"全閉で{closed_end}になるのは {r.closed_at_end_mm:.1f} mm）",
+            f"ピン間 L に付く {cyl.name} のストローク："
+            f"{low:.1f}〜{high:.1f} mm（ねじ込みの調整 ±{ADJUST_MM:g} mm 込み）",
+            (
+                f"   調整なしなら {r.shortest_mm:.1f}〜{r.longest_mm:.1f} mm"
+                if r.fits_without_adjusting
+                else "   調整なしでは付きません"
+            )
+            + f"（全開で{open_end}になるのは {r.open_at_end_mm:.1f} mm、"
+            f"全閉で{closed_end}になるのは {r.closed_at_end_mm:.1f} mm。"
+            "あいだの長さは両端とも行き切らない）",
         ]
         if not r.fits:
             return out + [f"付きません：{self._why_not_fits(r)}"]
@@ -580,6 +587,9 @@ class App:
             f"買うストローク {stroke:g} mm（{'標準' if standard else '受注生産、1 mm 刻み'}）"
             f"→ ストローク使用率 {r.usage(stroke):.0%}、余り {spare:.1f} mm"
         )
+        adjust = r.adjustment(stroke) or 0.0
+        if abs(adjust) >= 0.05:
+            out.append(f"   {self._adjust_text(adjust)}（±{ADJUST_MM:g} mm の調整の範囲）")
         if not standard:
             near = ", ".join(str(s) for s in cyl.standard_strokes_mm)
             out.append(
@@ -593,6 +603,12 @@ class App:
             )
         return out
 
+    @staticmethod
+    def _adjust_text(adjust_mm: float) -> str:
+        """本体の分の変え方を、ナックルのねじ込みの言葉で。"""
+        how = "浅く" if adjust_mm > 0 else "深く"
+        return f"ナックルのねじ込みを {abs(adjust_mm):.1f} mm {how}して付ける"
+
     def _why_not_fits(self, r: StrokeRange) -> str:
         cyl = r.cylinder
         if r.need_mm > cyl.max_stroke_mm:
@@ -603,7 +619,8 @@ class App:
         return (
             f"開けるのに要るストローク {r.need_mm:.1f} mm のシリンダは、縮めたときのピン間が "
             f"{cyl.body_mm + r.need_mm:.1f} mm 以上になりますが、ここのピン間の短い方は "
-            f"{r.short_mm:.1f} mm しかありません。支点を扉の取付点から遠ざけてください。"
+            f"{r.short_mm:.1f} mm しかありません（ねじ込みの調整 ±{ADJUST_MM:g} mm を入れても"
+            "足りない）。支点を扉の取付点から遠ざけてください。"
         )
 
     def _buyable(self, a: Analysis) -> bool:
@@ -969,6 +986,7 @@ class App:
             self.draw_reason()
             return
         stroke, standard = r.pick()
+        low, high = r.bounds()
         c.create_text(
             8, 8, anchor="nw", fill=found, text=f"買うシリンダ（{r.cylinder.name} の前提）"
         )
@@ -993,8 +1011,12 @@ class App:
             82,
             anchor="nw",
             fill="#777",
-            text=f"L に付くストローク {r.shortest_mm:.0f}〜{r.longest_mm:.0f} mm"
-            f"（ピン間 {a.retracted_mm:.0f}〜{a.extended_mm:.0f}）",
+            text=f"L に付くストローク {low:.0f}〜{high:.0f} mm"
+            + (
+                f"、ねじ込みを {abs(adjust):.1f} mm {'浅く' if adjust > 0 else '深く'}"
+                if abs(adjust := r.adjustment(stroke) or 0.0) >= 0.05
+                else f"（ピン間 {a.retracted_mm:.0f}〜{a.extended_mm:.0f}）"
+            ),
         )
 
     def draw_reason(self) -> None:

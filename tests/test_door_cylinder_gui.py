@@ -53,7 +53,12 @@ SCRIPT = textwrap.dedent(
     assert app.analysis is not None
     assert abs(app.analysis.stroke_mm - 350) < 1e-6
     assert abs(app.analysis.retracted_mm - 500) < 1e-6
-    # 500 mm between the pins cannot hold a CG1 φ32 with a 350 mm stroke (500.5 needed).
+    # 500 mm holds a CG1 φ32 with a 350 mm stroke (500.5) by screwing the knuckle
+    # 0.5 mm deeper, within the ±5 mm allowed.
+    assert app.buyable
+    assert "ナックルのねじ込みを 0.5 mm 深くして付ける" in app.result.get("1.0", "end")
+    # 480 mm does not, even with the adjustment.
+    app.vars["retracted"].set("480")
     assert not app.buyable
     assert "が付きません" in app.result.get("1.0", "1.end")
     app.vars["retracted"].set("")

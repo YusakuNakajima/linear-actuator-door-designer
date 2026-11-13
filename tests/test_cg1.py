@@ -1,7 +1,15 @@
 import pytest
 
-from inou_part_design.cg1 import CG1, candidate_strokes_mm, layouts, stroke_range
-from inou_part_design.door_cylinder import Door, Opening, Point, analyse
+from inou_part_design.cg1 import ADJUST_MM, CG1, candidate_strokes_mm, layouts, stroke_range
+from inou_part_design.door_cylinder import (
+    Analysis,
+    Cylinder,
+    Door,
+    Opening,
+    Point,
+    analyse,
+    pivots_for,
+)
 
 PHI32 = CG1[32]
 
@@ -72,3 +80,32 @@ def test_candidate_strokes_add_made_to_order_lengths_above_the_standard() -> Non
     assert strokes[len(PHI32.standard_strokes_mm)] == 350
     assert all(b - a == 50 for a, b in zip(strokes[8:], strokes[9:], strict=False))
     assert strokes[-1] <= PHI32.max_stroke_mm
+
+
+def _between(short_mm: float, need_mm: float) -> Analysis:
+    """An analysis whose pins are ``short_mm`` apart closed and ``need_mm`` longer open."""
+    door = Door(radius_mm=300, open_deg=90)
+    pivot = pivots_for(door, Cylinder(retracted_mm=short_mm, stroke_mm=need_mm))[0]
+    return analyse(door, pivot)
+
+
+def test_a_standard_stroke_a_few_mm_off_fits_by_screwing_the_knuckle() -> None:
+    assert ADJUST_MM == 5.0  # the user's allowance, 2026-11-13
+    body = PHI32.body_mm
+    # Short side 297 mm of stroke room, 290 mm needed: without adjusting only
+    # 293.5-297 mm fits, so the standard 300 mm needs the knuckle 3 mm deeper.
+    a = _between(body + 297, 290)
+    r = stroke_range(a, PHI32)
+    assert r.longest_mm == pytest.approx(297) and r.shortest_mm == pytest.approx(293.5)
+    assert r.adjustment(300) == pytest.approx(-3)
+    assert r.adjustment(295) == pytest.approx(0)
+    assert r.pick() == (300.0, True)
+    # 306 mm would need 9 mm: too much.
+    assert r.adjustment(306) is None
+
+
+def test_the_adjustment_also_decides_whether_anything_fits() -> None:
+    body = PHI32.body_mm
+    # Need 290 but only 287 of room: fits by 3 mm deeper, not by 6.
+    assert stroke_range(_between(body + 287, 290), PHI32).fits
+    assert not stroke_range(_between(body + 284, 290), PHI32).fits
