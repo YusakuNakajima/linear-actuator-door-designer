@@ -109,6 +109,8 @@ SCRIPT = textwrap.dedent(
     assert app.result.get("1.0", "1.end").startswith("■ この支点では設計できません")
     labels = [plan.itemcget(i, "text") for i in plan.find_all() if plan.type(i) == "text"]
     assert any("設計できません" in t for t in labels), labels
+    # The reason is on the plan too, since the details start closed.
+    assert app.problem_reason and app.problem_reason in labels, labels
 
     app.vars["retracted"].set("300")
     app.vars["stroke"].set("400")
@@ -152,15 +154,17 @@ SCRIPT = textwrap.dedent(
     assert not app._manual_view and app._shows_whole(app.analysis)
     app.vars["offset"].set("0")
 
-    # The messages below can be closed and opened again; results keep updating.
-    app.toggle_messages()
-    assert not app.messages_open and not app.tabs.grid_info()
-    assert app.messages_button.cget("text") == "下の欄を開く"
+    # The details (full text, candidates) are for checking: closed at first, they
+    # open and close, and keep updating while closed.
+    assert not app.details_open and not app.tabs.grid_info()
+    app.toggle_details()
+    assert app.details_open and app.tabs.grid_info()
+    assert app.details_button.cget("text") == "計算の詳細を閉じる"
+    app.toggle_details()
+    assert not app.details_open and not app.tabs.grid_info()
+    assert app.details_button.cget("text") == "計算の詳細を開く"
     app.vars["offset"].set("1")
     assert "入れた値：回転半径" in app.result.get("1.0", "end")
-    app.toggle_messages()
-    assert app.messages_open and app.tabs.grid_info()
-    assert app.messages_button.cget("text") == "下の欄を閉じる"
     app.vars["offset"].set("0")
 
     app.vars["radius"].set("abc")
