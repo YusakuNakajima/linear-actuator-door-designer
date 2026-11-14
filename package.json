@@ -1,0 +1,15 @@
+{
+  "name": "door-cylinder",
+  "private": true,
+  "description": "扉シリンダ設計（静的なウェブページ）。ビルドは無く、型の確かめとテストだけに使う。",
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p jsconfig.json",
+    "test": "node --test",
+    "serve": "python3 -m http.server 8000"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

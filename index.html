@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>扉シリンダ設計</title>
+    <meta
+      name="description"
+      content="縦の蝶番で回る扉を、首を振るエアシリンダで開け閉めする機構の寸法を出す設計の補助ツール。"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="src/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>扉シリンダ設計</h1>
+      <p class="lead">
+        縦の蝶番で回る扉を、首を振るエアシリンダで開け閉めする機構の寸法を出します（上から見た平面）。
+      </p>
+    </header>
+    <main>
+      <form id="form" autocomplete="off">
+        <fieldset>
+          <legend>扉（上から見て、蝶番が原点）</legend>
+          <label class="row">回転半径 <input name="radius" inputmode="decimal" /> mm</label>
+          <label class="row">取付の外側オフセット <input name="offset" inputmode="decimal" /> mm</label>
+          <label class="row">開き角 <input name="open" inputmode="decimal" /> °</label>
+          <p class="note">初めの値は図を出すための例です（実測ではない）</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>シリンダの動き</legend>
+          <label><input type="radio" name="opening" value="extend" /> 伸びて開く</label>
+          <label><input type="radio" name="opening" value="retract" /> 縮んで開く</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>前提のシリンダ</legend>
+          <p class="note">買いやすい SMC CG1（クレビス形＋二山ナックル）とする</p>
+          <label class="row">内径 φ <select name="bore"></select> mm</label>
+          <p class="note" id="cg1-note"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>支点の決め方</legend>
+          <label><input type="radio" name="mode" value="pivot" /> 支点の位置を入れる（図でドラッグも可）</label>
+          <div class="indent">
+            <label class="row">支点 x <input name="px" inputmode="decimal" /> mm</label>
+            <label class="row">支点 y <input name="py" inputmode="decimal" /> mm</label>
+            <label><input type="checkbox" name="snap" /> ドラッグをグリッドに合わせる（外すとフリー）</label>
+            <label class="row">グリッドの間隔 <input name="grid" inputmode="decimal" /> mm</label>
+            <p class="note">グリッドの点：緑＝設計できる支点、灰＝できない</p>
+          </div>
+          <label><input type="radio" name="mode" value="cylinder" /> 選んだシリンダから決める</label>
+          <div class="indent">
+            <label class="row">縮めたときのピン間 <input name="retracted" inputmode="decimal" /> mm</label>
+            <p class="note">（空欄なら CG1 の 本体の分＋ストローク）</p>
+            <label class="row">ストローク <input name="stroke" inputmode="decimal" /> mm</label>
+            <span class="row">
+              解：
+              <label><input type="radio" name="solution" value="0" /> 1</label>
+              <label><input type="radio" name="solution" value="1" /> 2</label>
+            </span>
+          </div>
+        </fieldset>
+
+        <button type="button" id="miniflex">MiniFlex600 のドア開けの例を入れる</button>
+        <p class="note">
+          扉の幅 395 mm、ピンは先端から 20 mm（r = 375）<br />
+          シリンダ CDG1CA32-350Z1（φ32、ストローク 350）
+        </p>
+      </form>
+
+      <section class="view">
+        <canvas id="plan" aria-label="上から見た図"></canvas>
+        <div class="controls">
+          <input type="range" id="angle" min="0" max="90" step="0.5" value="0" aria-label="開き角" />
+          <div class="bar">
+            <span id="angle-label"></span>
+            <span class="buttons">
+              <button type="button" id="details-button" aria-expanded="false" aria-controls="details">
+                計算の詳細を開く
+              </button>
+              <button type="button" id="fit">全体を表示</button>
+            </span>
+          </div>
+        </div>
+        <canvas id="plot" aria-label="開ける向きに効く腕の長さ"></canvas>
+        <section id="details" hidden>
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" id="tab-result" aria-selected="true" aria-controls="result">結果</button>
+            <button type="button" role="tab" id="tab-candidates" aria-selected="false" aria-controls="candidates">
+              配置の候補（CG1）
+            </button>
+          </div>
+          <pre id="result" role="tabpanel" aria-labelledby="tab-result"></pre>
+          <div id="candidates" role="tabpanel" aria-labelledby="tab-candidates" hidden>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>区分</th>
+                    <th>ストローク</th>
+                    <th></th>
+                    <th>使用率</th>
+                    <th>支点 x</th>
+                    <th>支点 y</th>
+                    <th>伝達角の最小</th>
+                    <th>首振り</th>
+                  </tr>
+                </thead>
+                <tbody id="candidate-rows"></tbody>
+              </table>
+            </div>
+            <p class="note" id="candidates-note"></p>
+          </div>
+        </section>
+      </section>
+    </main>
+    <footer>
+      <p id="disclaimer"></p>
+    </footer>
+  </body>
+</html>
