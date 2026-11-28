@@ -3,7 +3,7 @@
 縦の蝶番で回る扉を、首を振る直線アクチュエータ（エアシリンダ）で開け閉めする機構の
 寸法を出す、ブラウザで動く設計の補助ツール。
 
-**ページ：** https://yusakunakajima.github.io/linear-actuator-door-designer/
+**ページ：** https://nakajima.phd/linear-actuator-door-designer/
 
 扉の回転半径・開き角・支点（またはシリンダのストローク）を入れると、買う SMC CG1 の
 ストロークと使用率・配置の候補・ピン間・首振り角・伝達角を出す。
