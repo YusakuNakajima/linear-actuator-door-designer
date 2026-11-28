@@ -4,7 +4,7 @@
  * 以前の tkinter 版（inou_part_design/door_cylinder_gui.py、履歴に残る）の update・describe を移したもの（力の欄は除いた）。
  */
 
-import { ADJUST_MM, CATALOGUE, buyable, cg1, strokeRange } from "./cg1.js";
+import { ADJUST_MM, CATALOGUE, GOOD_TRANSMISSION_DEG, buyable, cg1, strokeRange } from "./cg1.js";
 import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 
 /** @typedef {import("./mechanism.js").Analysis} Analysis */
@@ -68,7 +68,8 @@ export const DISCLAIMER =
 
 export const CANDIDATES_HELP =
   "最有力＝全開でストロークの端。可能＝全閉でストロークの端、全開は途中（残りが余力）。" +
-  "標準と、その上を 50 mm 刻みの受注生産。伝達角 30°（目安）以上で短い順。" +
+  "標準と、その上を 50 mm 刻みの受注生産。伝達角 30°（目安）以上を先に、その中で" +
+  "使用率の高い順（100% ならオンとオフだけで止まる）、同じ使用率なら標準を先に、短い順。" +
   "行を選ぶとその支点にします。";
 
 /** @param {Cg1} c */
@@ -167,6 +168,7 @@ export function whyNotFits(r) {
  * @property {boolean} buyable 設計できて、前提の CG1 が付く
  * @property {string | null} problem 設計できないときの見出し
  * @property {string | null} problemReason その理由（図の下に出す）
+ * @property {string | null} warning 設計はできるが気をつけること（図の上に橙で出す）。今は伝達角が小さいとき
  * @property {Summary | null} summary
  * @property {string[]} lines 結果の全文（計算の詳細）
  */
@@ -187,6 +189,7 @@ export function report(inputs) {
     buyable: false,
     problem: null,
     problemReason: null,
+    warning: null,
     summary: null,
     lines: [],
   };
@@ -217,6 +220,7 @@ export function report(inputs) {
         "",
       );
       out.summary = summaryOf(a, r);
+      out.warning = transmissionWarning(a);
     }
     lines.push(...describe(a, r, inputs));
   } catch (e) {
@@ -228,6 +232,19 @@ export function report(inputs) {
   }
   lines.push("", cg1Assumption(cylinder), "", DISCLAIMER);
   return out;
+}
+
+/**
+ * 伝達角の最小が目安を下回るときの注意。下回らなければ null。
+ * @param {Analysis} a
+ */
+export function transmissionWarning(a) {
+  if (a.minTransmissionDeg >= GOOD_TRANSMISSION_DEG) return null;
+  return (
+    `⚠ 伝達角の最小 ${f(a.minTransmissionDeg)}°（開き角 ${f(a.worstTransmissionAtDeg)}° で、` +
+    `${g(GOOD_TRANSMISSION_DEG)}° 未満）：死点に近く、扉を回すのに大きな力が要ります` +
+    `（${g(GOOD_TRANSMISSION_DEG)}° は目安で、根拠のある閾値ではありません）。`
+  );
 }
 
 /**
@@ -280,12 +297,8 @@ function describe(a, r, inputs) {
     `最小の伝達角 ${f(a.minTransmissionDeg)}°（開き角 ${f(a.worstTransmissionAtDeg)}°）、` +
       `開ける向きの腕の最小 ${f(a.minArmMm)} mm`,
   ];
-  if (a.designable && a.minTransmissionDeg < 30) {
-    out.push(
-      "伝達角が 30° を下回るところがあります。そこで要る力が大きくなります" +
-        "（30° は目安で、根拠のある閾値ではありません）。",
-    );
-  }
+  const warning = a.designable ? transmissionWarning(a) : null;
+  if (warning) out.push(warning);
   out.push(...describeStroke(a, r));
   const d = a.door;
   out.push(

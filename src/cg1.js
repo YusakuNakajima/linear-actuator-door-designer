@@ -276,25 +276,34 @@ export function candidateStrokesMm(door, cylinder) {
   return standard;
 }
 
-// 伝達角の目安。これ以上なら「力が無理なく伝わる」とみなして短いストロークを先に出す。
+// 伝達角の目安。これ以上を先に並べる。下回ると死点に近く、扉を回すのに力が要る。
 // 30° は画面の注意書きと同じ目安で、根拠のある閾値ではない。
 export const GOOD_TRANSMISSION_DEG = 30.0;
 
 /**
- * best を先に。その中で伝達角が目安以上なら短いストロークから（小さく安い）、
- * 目安を下回るものは後ろに伝達角の大きい順。
+ * 並べる順（2026-11-28 のユーザーの判断）：
+ * 0. 伝達角の最小が目安（30°）以上のものを先に。下回るものは後ろに同じ順で。
+ * 1. 使用率の高い順。エアシリンダは途中で止めにくく、全開・全閉ともストロークの端
+ *    （オンかオフか）がいちばん楽なので、100% に近いものを先に。
+ * 2. 標準ストロークを受注生産より先に。
+ * 3. 短いストロークを先に。
+ * 残りの同順位は、最有力（全開でストロークの端）を可能より先に、伝達角の大きい順。
  * @param {Layout} a
  * @param {Layout} b
  */
 function compareLayouts(a, b) {
-  /** @param {Layout} lay @returns {[number, number, number]} */
-  const key = (lay) => {
-    const good = lay.analysis.minTransmissionDeg >= GOOD_TRANSMISSION_DEG;
-    return [lay.kind === "best" ? 0 : 1, good ? 0 : 1, good ? lay.strokeMm : -lay.analysis.minTransmissionDeg];
-  };
+  /** @param {Layout} lay @returns {number[]} */
+  const key = (lay) => [
+    lay.analysis.minTransmissionDeg >= GOOD_TRANSMISSION_DEG ? 0 : 1,
+    -lay.usage,
+    lay.standard ? 0 : 1,
+    lay.strokeMm,
+    lay.kind === "best" ? 0 : 1,
+    -lay.analysis.minTransmissionDeg,
+  ];
   const ka = key(a);
   const kb = key(b);
-  for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
   return 0;
 }
 
