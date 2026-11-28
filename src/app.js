@@ -94,8 +94,8 @@ let layoutCache = null;
 function readInputs() {
   return {
     width: field("width").value,
-    pin: field("pin").value,
-    offset: field("offset").value,
+    ox: field("ox").value,
+    oy: field("oy").value,
     open: field("open").value,
     opening: checked("opening") === "retract" ? "retract" : "extend",
     hand: checked("hand") === "right" ? "right" : "left",
@@ -121,7 +121,9 @@ function update() {
   const c = r.cylinder;
   $("#cg1-note", HTMLElement).textContent = `${c.name}　縮めピン間 ≒ ${g(c.bodyMm)} ＋ ストローク（推定）`;
   showResult(r);
-  $("#radius-note", HTMLElement).textContent = r.door ? `→ 回転半径 r ＝ ${g(r.door.radiusMm)} mm（蝶番からピンまで）` : "";
+  $("#radius-note", HTMLElement).textContent = r.door
+    ? `→ 回転半径 r ＝ ${g(r.door.radiusMm)} mm（蝶番から固定点まで、扉に沿って）`
+    : "";
   refreshCandidates(inputs);
   if (r.analysis) {
     const open = r.analysis.door.openDeg;
@@ -501,6 +503,7 @@ function dimension(ctx, [x1, y1], [x2, y2], shiftPx, text, colour) {
   arrowHead(ctx, ...b, ...a, colour);
   // r だけは扉の線と離すために、さらに外へ。
   const out = Math.abs(shiftPx) > 30 || !shiftPx ? 1 : 1.6;
+  if (!text) return; // 文字は呼ぶ側が別の場所に置く
   label(ctx, (x1 + x2) / 2 + nx * out, (y1 + y2) / 2 + ny * out, text, colour);
 }
 
@@ -522,11 +525,21 @@ function drawDimensions(ctx, a, angle, lengthMm, S, v) {
   const align = side > 0 ? "left" : "right";
   const hinge = point(0, 0);
   const { given, found } = COLOUR;
-  // r：蝶番から取付点まで、閉じた扉に沿って。
-  dimension(ctx, S(hinge), S(point(door.radiusMm, 0)), 22 * side, `r（回転半径）= ${g(door.radiusMm)} mm`, given);
-  // e：扉から取付点まで、扉に直角に。
-  if (door.offsetMm) {
-    dimension(ctx, S(point(door.radiusMm, 0)), S(attachment(door, 0)), 0, `e = ${g(door.offsetMm)} mm`, given);
+  // 入れた寸法はドアの長さと、ドアの端からシリンダ固定点までのオフセット x・y だけ。
+  const widthMm = current?.doorWidthMm ?? door.radiusMm;
+  const edge = point(widthMm, 0);
+  // どちらも扉の下（閉じる側）に、長さは外の段、オフセット x は内の段に描いて文字を重ねない。
+  const oxMm = widthMm - door.radiusMm;
+  const hasOx = Math.abs(oxMm) > 1e-9;
+  dimension(ctx, S(hinge), S(edge), (hasOx ? 48 : 22) * side, `ドアの長さ ${g(widthMm)} mm`, given);
+  // オフセットは短く、真ん中に文字を置くとシリンダやピン間の文字に重なるので、
+  // 文字はドアの端の外側（蝶番と反対の側）に並べて置く。
+  const [ex, ey] = S(edge);
+  if (hasOx) dimension(ctx, S(point(door.radiusMm, 0)), S(edge), 22 * side, "", given);
+  if (door.offsetMm) dimension(ctx, S(point(door.radiusMm, 0)), S(attachment(door, 0)), 0, "", given);
+  if (hasOx || door.offsetMm) {
+    // 1行にまとめる：2行目は閉のピン間の文字に重なりやすい。
+    label(ctx, ex + 10 * side, ey + 20, `オフセット x ${g(oxMm)}・y ${g(door.offsetMm)} mm`, given, align);
   }
   // θ：開き角の円弧（画面の y は下向きなので、角度は負の向きに描く。左右反転なら画面の
   // 左（π）から、正の向きに）。
@@ -881,7 +894,7 @@ rowsEl.addEventListener("keydown", (e) => {
 $("#miniflex", HTMLButtonElement).addEventListener("click", () => {
   field("bore").value = String(MINIFLEX600_EXAMPLE.bore);
   field("width").value = MINIFLEX600_EXAMPLE.width;
-  field("pin").value = MINIFLEX600_EXAMPLE.pin;
+  field("ox").value = MINIFLEX600_EXAMPLE.ox;
   // 支点は例のシリンダがストロークの両端で閉・開になるところ。扉の他の値が今の入力で
   // 読めないか、そういう支点が無ければ、支点は今のままにする（結果の欄が理由を言う）。
   try {

@@ -18,8 +18,9 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 /**
  * @typedef {object} Inputs 画面の入力。数値も入れられた文字列のまま。
  * @property {string} width ドアの長さ mm（蝶番から扉の端まで）
- * @property {string} pin ピンの位置 mm（扉の端から内側へ。回転半径 ＝ 長さ − これ）
- * @property {string} offset 取付の外側オフセット mm（空欄は 0）
+ * @property {string} ox ドアの端からシリンダ固定点までのオフセット x mm：扉に沿って蝶番の側へ
+ *   （空欄は 0。回転半径 ＝ 長さ − これ）
+ * @property {string} oy 同じく y mm：扉に直角に、開く側へ（空欄は 0。ブラケットの分）
  * @property {string} open 開き角 °
  * @property {Opening} opening
  * @property {Hand} hand 図で蝶番が左か右か（計算は変わらず、図を左右反転するだけ）
@@ -30,11 +31,11 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 
 // 最初に入っている値は図を出すための例で、実測でも推奨でもない。
 // グリッドの間隔は選びやすさのための画面の設定で、設計の値ではない。
-// 長さ 320・ピン 20 は、回転半径 300 にするための例。
+// 長さ 320・オフセット x 20 は、回転半径 300 にするための例。
 export const EXAMPLE = Object.freeze({
   width: "320",
-  pin: "20",
-  offset: "0",
+  ox: "20",
+  oy: "0",
   open: "90",
   px: "500",
   py: "-550",
@@ -53,7 +54,7 @@ export const MINIFLEX600_DOOR_WIDTH_MM = 395;
 export const MINIFLEX600_PIN_FROM_EDGE_MM = 20;
 export const MINIFLEX600_EXAMPLE = Object.freeze({
   width: String(MINIFLEX600_DOOR_WIDTH_MM),
-  pin: String(MINIFLEX600_PIN_FROM_EDGE_MM),
+  ox: String(MINIFLEX600_PIN_FROM_EDGE_MM),
   strokeMm: 350,
   bore: 32,
 });
@@ -117,15 +118,13 @@ export function parseNumber(text, what) {
  */
 export function doorOf(inputs) {
   const widthMm = parseNumber(inputs.width, "ドアの長さ");
-  const pinMm = parseNumber(inputs.pin, "ピンの位置");
+  const oxMm = inputs.ox.trim() ? parseNumber(inputs.ox, "オフセット x") : 0;
+  const oyMm = inputs.oy.trim() ? parseNumber(inputs.oy, "オフセット y") : 0;
   if (!(widthMm > 0)) throw new InputError("ドアの長さは 0 より大きくしてください");
-  if (!(pinMm >= 0)) throw new InputError("ピンの位置は 0 以上にしてください（扉の端から内側へ測る）");
-  if (!(pinMm < widthMm)) throw new InputError("ピンの位置はドアの長さより短くしてください（ピンが扉の上に乗るように）");
-  return {
-    radiusMm: widthMm - pinMm,
-    openDeg: parseNumber(inputs.open, "開き角"),
-    offsetMm: inputs.offset.trim() ? parseNumber(inputs.offset, "オフセット") : 0,
-  };
+  if (!(oxMm < widthMm)) {
+    throw new InputError("オフセット x はドアの長さより短くしてください（シリンダ固定点が蝶番より先に来るように）");
+  }
+  return { radiusMm: widthMm - oxMm, openDeg: parseNumber(inputs.open, "開き角"), offsetMm: oyMm };
 }
 
 /**
@@ -291,7 +290,9 @@ function describe(a, r, inputs) {
   const d = a.door;
   out.push(
     "",
-    `入れた値：ドアの長さ ${inputs.width.trim()} mm、ピンの位置 ${inputs.pin.trim()} mm（端から）→ 回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、` +
+    `入れた値：ドアの長さ ${inputs.width.trim()} mm、ドアの端からシリンダ固定点までのオフセット ` +
+      `x ${g(Number(inputs.width) - d.radiusMm)} mm・y ${g(d.offsetMm)} mm（→ 回転半径 r ${g(d.radiusMm)} mm）、` +
+      `開き角 θ ${g(d.openDeg)}°、` +
       `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm、` +
       `蝶番が${inputs.hand === "right" ? "右（図は左右反転、x は閉じた扉の向き）" : "左"}`,
   );

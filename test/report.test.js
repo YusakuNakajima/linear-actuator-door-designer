@@ -12,8 +12,8 @@ import { EXAMPLE, MINIFLEX600_EXAMPLE, doorOf, g, miniflexPivot, parseNumber, pe
 function inputs(over = {}) {
   return {
     width: EXAMPLE.width,
-    pin: EXAMPLE.pin,
-    offset: EXAMPLE.offset,
+    ox: EXAMPLE.ox,
+    oy: EXAMPLE.oy,
     open: EXAMPLE.open,
     opening: "extend",
     hand: "left",
@@ -25,12 +25,12 @@ function inputs(over = {}) {
 }
 
 /**
- * The MiniFlex600 example as the button enters it: the door's length, pin and bore, and the
+ * The MiniFlex600 example as the button enters it: the door's length, offset x and bore, and the
  * pivot where the example cylinder spans closed to open, written as the button writes it.
  * @param {Partial<Inputs>} [over]
  */
 function miniflex(over = {}) {
-  const door = { width: MINIFLEX600_EXAMPLE.width, pin: MINIFLEX600_EXAMPLE.pin };
+  const door = { width: MINIFLEX600_EXAMPLE.width, ox: MINIFLEX600_EXAMPLE.ox };
   const base = inputs({ ...door, bore: MINIFLEX600_EXAMPLE.bore, ...over });
   const p = miniflexPivot(doorOf(base), base.opening);
   assert.ok(p);
@@ -43,7 +43,7 @@ function miniflex(over = {}) {
  * @param {number} retractedMm
  */
 function spanning(retractedMm) {
-  const door = { width: MINIFLEX600_EXAMPLE.width, pin: MINIFLEX600_EXAMPLE.pin };
+  const door = { width: MINIFLEX600_EXAMPLE.width, ox: MINIFLEX600_EXAMPLE.ox };
   const base = inputs(door);
   const [p] = pivotsFor(doorOf(base), { retractedMm, strokeMm: MINIFLEX600_EXAMPLE.strokeMm }, "extend");
   assert.ok(p);
@@ -61,7 +61,7 @@ test("the first example fits the assumed CG1", () => {
 });
 
 test("the MiniFlex600 example puts the pivot where CG1 φ32 st350 spans the door", () => {
-  // MiniFlex600: door 395 mm wide, pin 20 mm in from the edge.
+  // MiniFlex600: door 395 mm wide, the fixing point 20 mm in from the edge.
   assert.equal(doorOf(miniflex()).radiusMm, 375);
   // Body 131 + 30 - 10.5 = 150.5 mm plus the 350 mm stroke.
   assert.equal(cg1(32).retractedMm(350), 500.5);
@@ -77,7 +77,7 @@ test("the MiniFlex600 example puts the pivot where CG1 φ32 st350 spans the door
   assert.equal(r.summary?.headline, "ストローク 350 mm（受注生産）");
   assert.ok(r.lines[0].startsWith("■ 買うシリンダ：CG1 φ32"), r.lines[0]);
   assert.ok(r.lines[0].includes("ストローク 350 mm（受注生産）"), r.lines[0]);
-  assert.ok(t.includes("入れた値：ドアの長さ 395 mm、ピンの位置 20 mm（端から）→ 回転半径 r 375 mm"), t);
+  assert.ok(t.includes("入れた値：ドアの長さ 395 mm、ドアの端からシリンダ固定点までのオフセット x 20 mm・y 0 mm（→ 回転半径 r 375 mm）"), t);
 });
 
 test("the MiniFlex600 pivot follows the opening direction", () => {
@@ -113,9 +113,9 @@ test("bad input is reported, not thrown", () => {
   for (const over of [
     { width: "abc" },
     { width: "" },
-    { pin: "" },
-    { pin: "-1" },
-    { pin: "320" },
+    { ox: "abc" },
+    { ox: "320" },
+    { oy: "x" },
     { open: "200" },
     { px: "1e999" },
   ]) {
@@ -136,11 +136,15 @@ test("there is no force or pressure input any more", () => {
   for (const word of ["MPa", "トルク", "推力", "負荷率"]) assert.ok(!t.includes(word), word);
 });
 
-test("the radius is the door's length less the pin's distance from its edge", () => {
+test("the radius is the door's length less the offset x from its edge", () => {
   assert.equal(doorOf(inputs()).radiusMm, 300);
-  assert.equal(doorOf(inputs({ width: "395", pin: "0" })).radiusMm, 395);
+  assert.equal(doorOf(inputs({ width: "395", ox: "" })).radiusMm, 395);
+  // A bracket past the edge is a negative x.
+  assert.equal(doorOf(inputs({ width: "395", ox: "-10" })).radiusMm, 405);
+  assert.equal(doorOf(inputs({ oy: "15" })).offsetMm, 15);
+  assert.equal(doorOf(inputs({ oy: "" })).offsetMm, 0);
   const t = text(report(inputs()));
-  assert.ok(t.includes("ドアの長さ 320 mm、ピンの位置 20 mm（端から）→ 回転半径 r 300 mm"), t);
+  assert.ok(t.includes("ドアの長さ 320 mm、ドアの端からシリンダ固定点までのオフセット x 20 mm・y 0 mm（→ 回転半径 r 300 mm）"), t);
   assert.equal(report(inputs()).doorWidthMm, 320);
 });
 

@@ -98,6 +98,14 @@ span.row label {
   display: inline;
 }
 
+.sub {
+  margin: 6px 0 0;
+}
+
+label.row.indent {
+  margin: 2px 0 2px 14px;
+}
+
 .indent {
   margin: 2px 0 6px 22px;
 }
