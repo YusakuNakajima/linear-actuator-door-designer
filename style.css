@@ -164,6 +164,38 @@ canvas {
   gap: 6px;
 }
 
+/* 図の下の支点の操作。数値の欄は「数値で入れる」を付けるまで灰色で、ドラッグの値を見せるだけ。 */
+.pivot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.pivot-lead {
+  font-weight: 600;
+}
+
+.pivot-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.pivot label.row input {
+  width: 80px;
+}
+
+.pivot input:disabled {
+  color: var(--muted);
+  background: transparent;
+}
+
 #details {
   border: 1px solid var(--line);
   border-radius: 8px;

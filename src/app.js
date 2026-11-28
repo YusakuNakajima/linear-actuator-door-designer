@@ -894,6 +894,16 @@ $("#miniflex", HTMLButtonElement).addEventListener("click", () => {
 
 form.addEventListener("input", update);
 form.addEventListener("change", update);
+// 支点の操作は図の下（form の外）にあるので、そこでも拾う。
+const pivotControls = $("#pivot-controls", HTMLElement);
+pivotControls.addEventListener("input", update);
+pivotControls.addEventListener("change", update);
+// 支点の数値は「数値で入れる」を付けたときだけ打てる。ふだんはドラッグの値を見せるだけ。
+const direct = /** @type {HTMLInputElement} */ (field("direct"));
+const showDirect = () => {
+  for (const name of ["px", "py"]) /** @type {HTMLInputElement} */ (field(name)).disabled = !direct.checked;
+};
+direct.addEventListener("change", showDirect);
 form.addEventListener("submit", (e) => e.preventDefault());
 angleInput.addEventListener("input", draw);
 new ResizeObserver(() => {
@@ -915,6 +925,8 @@ bore.replaceChildren(
 bore.value = String(DEFAULT_BORE_MM);
 for (const [k, v] of Object.entries(EXAMPLE)) field(k).value = v;
 /** @type {HTMLInputElement} */ (field("snap")).checked = true;
+direct.checked = false;
+showDirect();
 check("opening", "extend");
 check("hand", "left");
 $("#disclaimer", HTMLElement).textContent = DISCLAIMER;

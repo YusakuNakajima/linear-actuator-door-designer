@@ -47,15 +47,6 @@
           <p class="note" id="cg1-note"></p>
         </fieldset>
 
-        <fieldset>
-          <legend>支点（図でドラッグも可）</legend>
-          <label class="row">支点 x <input name="px" inputmode="decimal" /> mm</label>
-          <label class="row">支点 y <input name="py" inputmode="decimal" /> mm</label>
-          <label><input type="checkbox" name="snap" /> ドラッグをグリッドに合わせる（外すとフリー）</label>
-          <label class="row">グリッドの間隔 <input name="grid" inputmode="decimal" /> mm</label>
-          <p class="note">グリッドの点：緑＝設計できる支点、灰＝できない</p>
-        </fieldset>
-
         <button type="button" id="miniflex">MiniFlex600 のドア開けの例を入れる</button>
         <p class="note">
           扉の幅 395 mm、ピンは先端から 20 mm（r = 375）<br />
@@ -75,6 +66,20 @@
               </button>
               <button type="button" id="fit">全体を表示</button>
             </span>
+          </div>
+          <!-- 支点は図でドラッグして決める。入力は form の外にあるので form 属性で form に入れる。 -->
+          <div class="pivot" id="pivot-controls">
+            <span class="pivot-lead">支点：図でドラッグ</span>
+            <span class="pivot-group">
+              <label><input form="form" type="checkbox" name="snap" /> グリッドに合わせる</label>
+              <label class="row">間隔 <input form="form" name="grid" inputmode="decimal" /> mm</label>
+            </span>
+            <span class="pivot-group">
+              <label><input form="form" type="checkbox" name="direct" /> 数値で入れる</label>
+              <label class="row">x <input form="form" name="px" inputmode="decimal" disabled /> mm</label>
+              <label class="row">y <input form="form" name="py" inputmode="decimal" disabled /> mm</label>
+            </span>
+            <span class="note">グリッドの点：緑＝設計できる支点、灰＝できない</span>
           </div>
         </div>
         <canvas id="plot" aria-label="開ける向きに効く腕の長さ"></canvas>
