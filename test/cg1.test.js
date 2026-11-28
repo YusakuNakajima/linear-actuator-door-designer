@@ -78,15 +78,36 @@ for (const opening of /** @type {const} */ (["extend", "retract"])) {
   });
 }
 
-test("layouts rank good transmission by shortest stroke first", () => {
-  const found = layouts(door(375, 90), "extend", PHI32).filter(
-    (lay) => lay.kind === "best" && lay.analysis.minTransmissionDeg >= 30,
-  );
-  assert.ok(found.length > 1);
-  for (let i = 1; i < found.length; i++) assert.ok(found[i - 1].strokeMm <= found[i].strokeMm);
-  // The MiniFlex600 finding (2026-11-13): the shortest with ≥ 30° is a 500 mm made-to-order stroke.
-  assert.equal(found[0].strokeMm, 500);
-  assert.ok(!found[0].standard);
+for (const [radius, opening] of /** @type {const} */ ([
+  [375, "extend"],
+  [300, "extend"],
+  [375, "retract"],
+])) {
+  test(`layouts rank by usage, then standard, then shorter stroke (${radius}, ${opening})`, () => {
+    const found = layouts(door(radius, 90), opening, PHI32);
+    assert.ok(found.length > 1);
+    const good = (/** @type {typeof found[0]} */ lay) => lay.analysis.minTransmissionDeg >= 30;
+    for (let i = 1; i < found.length; i++) {
+      const [p, q] = [found[i - 1], found[i]];
+      assert.ok(good(p) || !good(q), "transmission ≥ 30° first");
+      if (good(p) !== good(q)) continue;
+      assert.ok(p.usage >= q.usage, `usage ${p.usage} before ${q.usage}`);
+      if (p.usage !== q.usage) continue;
+      assert.ok(p.standard || !q.standard, "standard before made-to-order");
+      if (p.standard !== q.standard) continue;
+      assert.ok(p.strokeMm <= q.strokeMm, `stroke ${p.strokeMm} before ${q.strokeMm}`);
+    }
+  });
+}
+
+test("the first is the best usage among layouts with transmission ≥ 30°", () => {
+  for (const radius of [300, 375]) {
+    const found = layouts(door(radius, 90), "extend", PHI32);
+    const good = found.filter((lay) => lay.analysis.minTransmissionDeg >= 30);
+    assert.ok(good.length);
+    assert.equal(found[0], good[0]);
+    assert.equal(found[0].usage, Math.max(...good.map((lay) => lay.usage)));
+  }
 });
 
 test("candidate strokes add made-to-order lengths above the standard", () => {
