@@ -149,11 +149,14 @@ test("the radius is the door's length less the offset x from its edge", () => {
 });
 
 test("a pivot with a small transmission angle is warned about, not hidden", () => {
-  // The first example passes 30°; this hand-placed pivot fits the CG1 but only reaches about 15°.
+  // The first example passes 5°; this hand-placed pivot, near the hinge's line, fits the CG1
+  // but only reaches about 3°.
   assert.equal(report(inputs()).warning, null);
-  const r = report(inputs({ px: "250", py: "-600" }));
+  // About 15° was warned of under the old 30° guide; under 5° it is not.
+  assert.equal(report(inputs({ px: "250", py: "-600" })).warning, null);
+  const r = report(inputs({ px: "50", py: "-600" }));
   assert.ok(r.buyable);
-  assert.ok(r.warning?.startsWith("⚠ 伝達角の最小 15.5°"), r.warning ?? "");
+  assert.ok(r.warning?.startsWith("⚠ 伝達角の最小 3.2°"), r.warning ?? "");
   assert.ok(r.warning?.includes("大きな力が要ります"));
   // The same words stay in the details too.
   assert.ok(text(r).includes(r.warning ?? "-"));
