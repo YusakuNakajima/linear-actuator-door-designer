@@ -4,7 +4,7 @@
  * 以前の tkinter 版（inou_part_design/door_cylinder_gui.py、履歴に残る）をブラウザに移したもの。力の欄は除いた。
  */
 
-import { CG1, buyable, layouts } from "./cg1.js";
+import { CG1, GOOD_TRANSMISSION_DEG, buyable, layouts } from "./cg1.js";
 import { InputError, analyse, attachment, distanceMm, point, snap } from "./mechanism.js";
 import {
   CANDIDATES_HELP,
@@ -34,11 +34,15 @@ const TOUCH_SLOP_PX = 6; // 指がこれだけ動いたら支点のドラッグ�
 const COLOUR = {
   given: "#1b7f3b", // 入れた値
   found: "#b35c00", // 出た値
+  warn: "#c26a00", // 設計はできるが気をつけること
   cylinder: "#d9822b",
   bad: "#d33",
   door: "#2a6fdb",
   muted: "#777",
 };
+/** @typedef {"good" | "weak" | "bad"} GridKind 付いて伝達角が目安以上・付くが目安未満・付かない */
+/** @type {Record<GridKind, string>} */
+const GRID_COLOUR = { good: "#3a9d4a", weak: "#e0a800", bad: "#ccc" };
 const FONT = '"Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif';
 
 /**
@@ -83,7 +87,7 @@ let view = null;
 let manualView = false; // 手で動かした・拡大したら、入力を変えても勝手に合わせ直さない
 /** @type {null | { kind: "pivot" } | { kind: "touch", x: number, y: number } | { kind: "pan", x: number, y: number }} */
 let gesture = null;
-/** @type {{ key: string, known: Map<string, boolean> } | null} */
+/** @type {{ key: string, known: Map<string, GridKind> } | null} */
 let gridCache = null;
 /** @type {{ key: string, list: Layout[] } | null} */
 let layoutCache = null;
@@ -407,6 +411,7 @@ function draw() {
   ctx.fillRect(0, 0, w, LEGEND_PX - 4);
   polyline(ctx, [[0, LEGEND_PX - 4], [w, LEGEND_PX - 4]], { colour: "#ddd" });
   drawSummary(ctx, w, h);
+  drawWarning(ctx, w);
   // 操作の説明は右上に。狭い画面では買うシリンダの値に重なるので出さない。
   if (w >= 640) drawHelp(ctx, w);
 
@@ -460,17 +465,18 @@ function drawGrid(ctx, a, w, h) {
   for (let i = i0; i <= i1; i++) {
     for (let j = j0; j <= j1; j++) {
       const id = `${i},${j}`;
-      let ok = known.get(id);
-      if (ok === undefined) {
+      let kind = known.get(id);
+      if (kind === undefined) {
         try {
-          ok = buyable(analyse(a.door, point(i * pitch, j * pitch), a.opening, 45), current.cylinder);
+          const at = analyse(a.door, point(i * pitch, j * pitch), a.opening, 45);
+          kind = !buyable(at, current.cylinder) ? "bad" : at.minTransmissionDeg >= GOOD_TRANSMISSION_DEG ? "good" : "weak";
         } catch {
-          ok = false;
+          kind = "bad";
         }
-        known.set(id, ok);
+        known.set(id, kind);
       }
       const [x, y] = view.toScreen(point(i * pitch, j * pitch), b);
-      dot(ctx, x, y, ok ? 2.5 : 1.5, ok ? "#3a9d4a" : "#ccc");
+      dot(ctx, x, y, kind === "bad" ? 1.5 : 2.5, GRID_COLOUR[kind]);
     }
   }
 }
@@ -655,7 +661,28 @@ function drawSummary(ctx, w, h) {
  */
 function drawReason(ctx, w, h) {
   const text = current?.problemReason;
-  if (!text) return;
+  if (text) drawBox(ctx, w, text, COLOUR.bad, h);
+}
+
+/**
+ * 設計はできるが気をつけること（伝達角が小さい）を、図の上（値の帯の下）に出す。
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ */
+function drawWarning(ctx, w) {
+  const text = current?.warning;
+  if (text) drawBox(ctx, w, text, COLOUR.warn);
+}
+
+/**
+ * 枠で囲んだ文。bottom を渡せば図の下に、渡さなければ値の帯のすぐ下に置く。
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {string} text
+ * @param {string} colour
+ * @param {number} [bottom]
+ */
+function drawBox(ctx, w, text, colour, bottom) {
   font(ctx, 13);
   // 日本語は語の切れ目に空白が無いので、1文字ずつ詰めて折り返す。
   const maxW = w - 32;
@@ -670,13 +697,13 @@ function drawReason(ctx, w, h) {
   }
   if (line) lines.push(line);
   const lh = 18;
-  const top = h - 12 - lines.length * lh;
+  const top = bottom === undefined ? LEGEND_PX + 8 : bottom - 12 - lines.length * lh;
   ctx.fillStyle = "#fff";
   ctx.fillRect(10, top - 6, w - 20, lines.length * lh + 10);
-  ctx.strokeStyle = COLOUR.bad;
+  ctx.strokeStyle = colour;
   ctx.lineWidth = 1;
   ctx.strokeRect(10, top - 6, w - 20, lines.length * lh + 10);
-  ctx.fillStyle = COLOUR.bad;
+  ctx.fillStyle = colour;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   lines.forEach((t, i) => ctx.fillText(t, 16, top + i * lh));
