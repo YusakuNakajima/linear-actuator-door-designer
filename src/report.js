@@ -68,7 +68,7 @@ export const DISCLAIMER =
 
 export const CANDIDATES_HELP =
   "最有力＝全開でストロークの端。可能＝全閉でストロークの端、全開は途中（残りが余力）。" +
-  "標準と、その上を 50 mm 刻みの受注生産。伝達角 30°（目安）以上を先に、その中で" +
+  `標準と、その上を 50 mm 刻みの受注生産。伝達角 ${GOOD_TRANSMISSION_DEG}°（目安）以上を先に、その中で` +
   "使用率の高い順（100% ならオンとオフだけで止まる）、同じ使用率なら標準を先に、短い順。" +
   "行を選ぶとその支点にします。";
 
@@ -243,7 +243,7 @@ export function transmissionWarning(a) {
   return (
     `⚠ 伝達角の最小 ${f(a.minTransmissionDeg)}°（開き角 ${f(a.worstTransmissionAtDeg)}° で、` +
     `${g(GOOD_TRANSMISSION_DEG)}° 未満）：死点に近く、扉を回すのに大きな力が要ります` +
-    `（${g(GOOD_TRANSMISSION_DEG)}° は目安で、根拠のある閾値ではありません）。`
+    `（${g(GOOD_TRANSMISSION_DEG)}° は目安で、計算や試験から決めた閾値ではありません）。`
   );
 }
 

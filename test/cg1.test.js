@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ADJUST_MM, candidateStrokesMm, cg1, layouts, strokeRange } from "../src/cg1.js";
+import { ADJUST_MM, GOOD_TRANSMISSION_DEG, candidateStrokesMm, cg1, layouts, strokeRange } from "../src/cg1.js";
 import { analyse, pivotsFor, point } from "../src/mechanism.js";
 
 /** @param {number} actual @param {number} expected @param {number} [tol] */
@@ -86,10 +86,10 @@ for (const [radius, opening] of /** @type {const} */ ([
   test(`layouts rank by usage, then standard, then shorter stroke (${radius}, ${opening})`, () => {
     const found = layouts(door(radius, 90), opening, PHI32);
     assert.ok(found.length > 1);
-    const good = (/** @type {typeof found[0]} */ lay) => lay.analysis.minTransmissionDeg >= 30;
+    const good = (/** @type {typeof found[0]} */ lay) => lay.analysis.minTransmissionDeg >= GOOD_TRANSMISSION_DEG;
     for (let i = 1; i < found.length; i++) {
       const [p, q] = [found[i - 1], found[i]];
-      assert.ok(good(p) || !good(q), "transmission ≥ 30° first");
+      assert.ok(good(p) || !good(q), "transmission at or above the guide first");
       if (good(p) !== good(q)) continue;
       assert.ok(p.usage >= q.usage, `usage ${p.usage} before ${q.usage}`);
       if (p.usage !== q.usage) continue;
@@ -100,14 +100,23 @@ for (const [radius, opening] of /** @type {const} */ ([
   });
 }
 
-test("the first is the best usage among layouts with transmission ≥ 30°", () => {
+test("the first is the best usage among layouts at or above the transmission guide", () => {
   for (const radius of [300, 375]) {
     const found = layouts(door(radius, 90), "extend", PHI32);
-    const good = found.filter((lay) => lay.analysis.minTransmissionDeg >= 30);
+    const good = found.filter((lay) => lay.analysis.minTransmissionDeg >= GOOD_TRANSMISSION_DEG);
     assert.ok(good.length);
     assert.equal(found[0], good[0]);
     assert.equal(found[0].usage, Math.max(...good.map((lay) => lay.usage)));
   }
+});
+
+test("the transmission guide is 5°: the MiniFlex600 cell ran fine at 11.7°", () => {
+  assert.equal(GOOD_TRANSMISSION_DEG, 5);
+  // With 5°, a 100% standard stroke leads for the MiniFlex600 door (radius 375).
+  const [first] = layouts(door(375, 90), "extend", PHI32);
+  assert.equal(first.usage, 1);
+  assert.ok(first.standard);
+  assert.ok(first.analysis.minTransmissionDeg >= 5);
 });
 
 test("candidate strokes add made-to-order lengths above the standard", () => {
