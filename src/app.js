@@ -5,7 +5,7 @@
  */
 
 import { CG1, buyable, layouts } from "./cg1.js";
-import { analyse, attachment, distanceMm, point, snap } from "./mechanism.js";
+import { InputError, analyse, attachment, distanceMm, point, snap } from "./mechanism.js";
 import {
   CANDIDATES_HELP,
   DEFAULT_BORE_MM,
@@ -14,6 +14,7 @@ import {
   MINIFLEX600_EXAMPLE,
   doorOf,
   g,
+  miniflexPivot,
   percent,
   report,
 } from "./report.js";
@@ -97,12 +98,8 @@ function readInputs() {
     open: field("open").value,
     opening: checked("opening") === "retract" ? "retract" : "extend",
     bore: Number(field("bore").value),
-    mode: checked("mode") === "cylinder" ? "cylinder" : "pivot",
     px: field("px").value,
     py: field("py").value,
-    retracted: field("retracted").value,
-    stroke: field("stroke").value,
-    solution: Number(checked("solution") || "0"),
   };
 }
 
@@ -190,7 +187,6 @@ function chooseCandidate(tr) {
   const lay = layoutCache?.list[Number(/** @type {HTMLElement} */ (tr).dataset.index)];
   if (!lay) return;
   for (const row of rowsEl.children) row.setAttribute("aria-selected", String(row === tr));
-  check("mode", "pivot");
   field("px").value = lay.analysis.pivot.xMm.toFixed(1);
   field("py").value = lay.analysis.pivot.yMm.toFixed(1);
   manualView = false;
@@ -345,7 +341,7 @@ function draw() {
   /** @param {Point} p */
   const S = (p) => v.toScreen(p, b);
   const doorLen = a.door.radiusMm * 1.15;
-  if (checked("mode") === "pivot") drawGrid(ctx, a, w, h);
+  drawGrid(ctx, a, w, h);
 
   /** @param {number} angle */
   const doorEnd = (angle) => {
@@ -522,8 +518,8 @@ function drawDimensions(ctx, a, angle, lengthMm, S, scale) {
   const mid = (door.openDeg / 2) * (Math.PI / 180);
   label(ctx, hx + (rad + 14) * Math.cos(mid), hy - (rad + 14) * Math.sin(mid), `θ（開き角）= ${g(door.openDeg)}°`, given, "left");
 
-  // 支点の x・y：蝶番からの距離。支点を入れたときは入れた値、シリンダから決めたときは出た値。
-  const pivotColour = checked("mode") === "pivot" ? given : found;
+  // 支点の x・y：蝶番からの距離。入れた値。
+  const pivotColour = given;
   const sx = a.pivot.xMm >= 0 ? 1 : -1;
   if (Math.abs(a.pivot.xMm) > 1e-9) {
     dimension(
@@ -712,7 +708,6 @@ function movePivot(e) {
   let p = view.toWorld(...local(e), box());
   const pitch = gridPitchMm();
   if (pitch !== null) p = snap(p, pitch);
-  check("mode", "pivot");
   // 図の見え方はドラッグの間は止めておき、支点がマウスから逃げないようにする。
   field("px").value = p.xMm.toFixed(0);
   field("py").value = p.yMm.toFixed(0);
@@ -862,9 +857,18 @@ rowsEl.addEventListener("keydown", (e) => {
 $("#miniflex", HTMLButtonElement).addEventListener("click", () => {
   field("bore").value = String(MINIFLEX600_EXAMPLE.bore);
   field("radius").value = MINIFLEX600_EXAMPLE.radius;
-  field("stroke").value = MINIFLEX600_EXAMPLE.stroke;
-  field("retracted").value = MINIFLEX600_EXAMPLE.retracted;
-  check("mode", "cylinder");
+  // 支点は例のシリンダがストロークの両端で閉・開になるところ。扉の他の値が今の入力で
+  // 読めないか、そういう支点が無ければ、支点は今のままにする（結果の欄が理由を言う）。
+  try {
+    const pivot = miniflexPivot(doorOf(readInputs()), readInputs().opening);
+    // 0.01 mm まで書く：0.1 mm に丸めると要るストロークが 350 を僅かに超え、351 を買うと出る。
+    if (pivot) {
+      field("px").value = pivot.xMm.toFixed(2);
+      field("py").value = pivot.yMm.toFixed(2);
+    }
+  } catch (e) {
+    if (!(e instanceof InputError)) throw e;
+  }
   manualView = false;
   update();
 });
@@ -893,7 +897,5 @@ bore.value = String(DEFAULT_BORE_MM);
 for (const [k, v] of Object.entries(EXAMPLE)) field(k).value = v;
 /** @type {HTMLInputElement} */ (field("snap")).checked = true;
 check("opening", "extend");
-check("mode", "pivot");
-check("solution", "0");
 $("#disclaimer", HTMLElement).textContent = DISCLAIMER;
 update();

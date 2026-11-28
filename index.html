@@ -42,32 +42,18 @@
         </fieldset>
 
         <fieldset>
-          <legend>支点の決め方</legend>
-          <label><input type="radio" name="mode" value="pivot" /> 支点の位置を入れる（図でドラッグも可）</label>
-          <div class="indent">
-            <label class="row">支点 x <input name="px" inputmode="decimal" /> mm</label>
-            <label class="row">支点 y <input name="py" inputmode="decimal" /> mm</label>
-            <label><input type="checkbox" name="snap" /> ドラッグをグリッドに合わせる（外すとフリー）</label>
-            <label class="row">グリッドの間隔 <input name="grid" inputmode="decimal" /> mm</label>
-            <p class="note">グリッドの点：緑＝設計できる支点、灰＝できない</p>
-          </div>
-          <label><input type="radio" name="mode" value="cylinder" /> 選んだシリンダから決める</label>
-          <div class="indent">
-            <label class="row">縮めたときのピン間 <input name="retracted" inputmode="decimal" /> mm</label>
-            <p class="note">（空欄なら CG1 の 本体の分＋ストローク）</p>
-            <label class="row">ストローク <input name="stroke" inputmode="decimal" /> mm</label>
-            <span class="row">
-              解：
-              <label><input type="radio" name="solution" value="0" /> 1</label>
-              <label><input type="radio" name="solution" value="1" /> 2</label>
-            </span>
-          </div>
+          <legend>支点（図でドラッグも可）</legend>
+          <label class="row">支点 x <input name="px" inputmode="decimal" /> mm</label>
+          <label class="row">支点 y <input name="py" inputmode="decimal" /> mm</label>
+          <label><input type="checkbox" name="snap" /> ドラッグをグリッドに合わせる（外すとフリー）</label>
+          <label class="row">グリッドの間隔 <input name="grid" inputmode="decimal" /> mm</label>
+          <p class="note">グリッドの点：緑＝設計できる支点、灰＝できない</p>
         </fieldset>
 
         <button type="button" id="miniflex">MiniFlex600 のドア開けの例を入れる</button>
         <p class="note">
           扉の幅 395 mm、ピンは先端から 20 mm（r = 375）<br />
-          シリンダ CDG1CA32-350Z1（φ32、ストローク 350）
+          シリンダ CDG1CA32-350Z1（φ32、ストローク 350）が、閉と開でストロークの両端になる支点に置く
         </p>
       </form>
 
