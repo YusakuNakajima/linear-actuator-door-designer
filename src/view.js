@@ -34,25 +34,34 @@ export function wheelZoomFactor(deltaY, deltaMode, pinch) {
 /**
  * 図の見え方。scale は 1 mm あたりの px、(cxMm, cyMm) が描く範囲の真ん中に来る。
  * 画面の y は下向き、図の y（扉が開く側）は上向き。上の topPx は値の帯に使う。
+ * mirrored なら左右を反転して描く（蝶番が右の扉）：図の +x（閉じた扉の向き）が画面の左。
  */
 export class View {
   /**
    * @param {number} scale
    * @param {number} cxMm
    * @param {number} cyMm
+   * @param {boolean} [mirrored]
    */
-  constructor(scale, cxMm, cyMm) {
+  constructor(scale, cxMm, cyMm, mirrored = false) {
     this.scale = scale;
     this.cxMm = cxMm;
     this.cyMm = cyMm;
+    this.mirrored = mirrored;
+  }
+
+  /** 画面の x の向き：+1 で図の +x が右、-1 で左。 */
+  get sign() {
+    return this.mirrored ? -1 : 1;
   }
 
   /**
    * 点がすべて入る見え方。左右 marginXPx、上下 marginYPx を空ける。
    * @param {Point[]} points
    * @param {{ widthPx: number, heightPx: number, topPx: number, marginXPx: number, marginYPx: number }} box
+   * @param {boolean} [mirrored]
    */
-  static fit(points, box) {
+  static fit(points, box, mirrored = false) {
     const xs = points.map((p) => p.xMm);
     const ys = points.map((p) => p.yMm);
     const w = Math.max(...xs) - Math.min(...xs);
@@ -65,6 +74,7 @@ export class View {
       Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)),
       (Math.max(...xs) + Math.min(...xs)) / 2,
       (Math.max(...ys) + Math.min(...ys)) / 2,
+      mirrored,
     );
   }
 
@@ -75,7 +85,7 @@ export class View {
    */
   toScreen(p, box) {
     const midY = box.topPx + (box.heightPx - box.topPx) / 2;
-    return [box.widthPx / 2 + (p.xMm - this.cxMm) * this.scale, midY - (p.yMm - this.cyMm) * this.scale];
+    return [box.widthPx / 2 + this.sign * (p.xMm - this.cxMm) * this.scale, midY - (p.yMm - this.cyMm) * this.scale];
   }
 
   /**
@@ -86,7 +96,10 @@ export class View {
    */
   toWorld(x, y, box) {
     const midY = box.topPx + (box.heightPx - box.topPx) / 2;
-    return { xMm: this.cxMm + (x - box.widthPx / 2) / this.scale, yMm: this.cyMm - (y - midY) / this.scale };
+    return {
+      xMm: this.cxMm + (this.sign * (x - box.widthPx / 2)) / this.scale,
+      yMm: this.cyMm - (y - midY) / this.scale,
+    };
   }
 
   /**
@@ -95,7 +108,7 @@ export class View {
    * @param {number} dyPx
    */
   panned(dxPx, dyPx) {
-    return new View(this.scale, this.cxMm - dxPx / this.scale, this.cyMm + dyPx / this.scale);
+    return new View(this.scale, this.cxMm - (this.sign * dxPx) / this.scale, this.cyMm + dyPx / this.scale, this.mirrored);
   }
 
   /**
@@ -108,8 +121,8 @@ export class View {
   zoomedAt(x, y, factor, box) {
     const before = this.toWorld(x, y, box);
     const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, this.scale * factor));
-    const next = new View(scale, this.cxMm, this.cyMm);
+    const next = new View(scale, this.cxMm, this.cyMm, this.mirrored);
     const after = next.toWorld(x, y, box);
-    return new View(scale, this.cxMm + before.xMm - after.xMm, this.cyMm + before.yMm - after.yMm);
+    return new View(scale, this.cxMm + before.xMm - after.xMm, this.cyMm + before.yMm - after.yMm, this.mirrored);
   }
 }

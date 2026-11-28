@@ -12,6 +12,7 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 /** @typedef {import("./mechanism.js").Opening} Opening */
 /** @typedef {import("./mechanism.js").Point} Point */
 /** @typedef {import("./cg1.js").Cg1} Cg1 */
+/** @typedef {"left" | "right"} Hand 上から見た図で、蝶番が左（閉じた扉は右へ延びる）か右か。 */
 /** @typedef {import("./cg1.js").StrokeRange} StrokeRange */
 
 /**
@@ -20,6 +21,7 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
  * @property {string} offset 取付の外側オフセット mm（空欄は 0）
  * @property {string} open 開き角 °
  * @property {Opening} opening
+ * @property {Hand} hand 図で蝶番が左か右か（計算は変わらず、図を左右反転するだけ）
  * @property {number} bore 前提の CG1 の内径 mm
  * @property {string} px 支点 x mm
  * @property {string} py 支点 y mm
@@ -198,7 +200,7 @@ export function report(inputs) {
       );
       out.summary = summaryOf(a, r);
     }
-    lines.push(...describe(a, r));
+    lines.push(...describe(a, r, inputs.hand));
   } catch (e) {
     if (!(e instanceof InputError)) throw e;
     out.analysis = null;
@@ -247,9 +249,10 @@ function summaryOf(a, r) {
 /**
  * @param {Analysis} a
  * @param {StrokeRange} r
+ * @param {Hand} hand
  * @returns {string[]}
  */
-function describe(a, r) {
+function describe(a, r, hand) {
   const out = [
     `支点 (${f(a.pivot.xMm)}, ${f(a.pivot.yMm)}) mm`,
     `ピン間：閉 ${f(a.closedMm)} mm ／ 開 ${f(a.openMm)} mm`,
@@ -270,7 +273,8 @@ function describe(a, r) {
   out.push(
     "",
     `入れた値：回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、` +
-      `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm`,
+      `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm、` +
+      `蝶番が${hand === "right" ? "右（図は左右反転、x は閉じた扉の向き）" : "左"}`,
   );
   return out;
 }

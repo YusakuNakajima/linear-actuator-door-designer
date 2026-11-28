@@ -61,3 +61,22 @@ test("wheel up zooms in, down zooms out, by a capped step", () => {
   // A pinch (ctrlKey) is stronger per px than a scroll.
   assert.ok(wheelZoomFactor(-5, 0, true) > wheelZoomFactor(-5, 0, false));
 });
+
+test("a mirrored view puts +x on the left and maps back to the same point", () => {
+  const box = { widthPx: 400, heightPx: 300, topPx: 0 };
+  const plain = new View(2, 0, 0);
+  const mirror = new View(2, 0, 0, true);
+  const p = { xMm: 30, yMm: 10 };
+  const [x, y] = plain.toScreen(p, box);
+  const [mx, my] = mirror.toScreen(p, box);
+  assert.equal(mx, 400 - x);
+  assert.equal(my, y);
+  assert.deepEqual(mirror.toWorld(mx, my, box), p);
+  // Panning right moves the drawing right on screen, mirrored or not.
+  assert.equal(mirror.panned(10, 0).toScreen(p, box)[0], mx + 10);
+  const zoomed = mirror.zoomedAt(mx, my, 2, box);
+  assert.ok(zoomed.mirrored);
+  const back = zoomed.toWorld(mx, my, box);
+  assert.ok(Math.abs(back.xMm - p.xMm) < 1e-9 && Math.abs(back.yMm - p.yMm) < 1e-9);
+  assert.ok(View.fit([p, { xMm: 0, yMm: 0 }], { ...box, marginXPx: 10, marginYPx: 10 }, true).mirrored);
+});

@@ -15,6 +15,7 @@ function inputs(over = {}) {
     offset: EXAMPLE.offset,
     open: EXAMPLE.open,
     opening: "extend",
+    hand: "left",
     bore: 32,
     px: EXAMPLE.px,
     py: EXAMPLE.py,

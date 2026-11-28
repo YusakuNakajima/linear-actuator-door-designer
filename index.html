@@ -25,6 +25,12 @@
           <label class="row">回転半径 <input name="radius" inputmode="decimal" /> mm</label>
           <label class="row">取付の外側オフセット <input name="offset" inputmode="decimal" /> mm</label>
           <label class="row">開き角 <input name="open" inputmode="decimal" /> °</label>
+          <span class="row">
+            蝶番：
+            <label><input type="radio" name="hand" value="left" /> 左</label>
+            <label><input type="radio" name="hand" value="right" /> 右</label>
+          </span>
+          <p class="note">上から見た図で、扉が開く側が上。右にすると図を左右反転する（x は閉じた扉の向きのまま）</p>
           <p class="note">初めの値は図を出すための例です（実測ではない）</p>
         </fieldset>
 
