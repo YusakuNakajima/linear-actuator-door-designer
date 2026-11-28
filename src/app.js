@@ -18,7 +18,7 @@ import {
   percent,
   report,
 } from "./report.js";
-import { BUTTON_ZOOM, View, wheelZoomFactor } from "./view.js";
+import { BUTTON_ZOOM, View, gridMinScale, wheelZoomFactor } from "./view.js";
 
 /** @typedef {import("./mechanism.js").Analysis} Analysis */
 /** @typedef {import("./mechanism.js").Door} Door */
@@ -243,11 +243,20 @@ function fitView(a) {
   for (let i = 0; i < a.samples.length; i += step) pts.push(attachment(a.door, a.samples[i].angleDeg));
   const t = (a.door.openDeg * Math.PI) / 180;
   pts.push(point(doorLen * Math.cos(t), doorLen * Math.sin(t)));
+  // 縁に寸法線とラベルの分（左右 70 px、上下 45 px）を空ける。
+  const frame = { ...box(), marginXPx: 70, marginYPx: 45 };
   // 「全体」には、置ける配置（配置とシリンダの候補の支点）も入れる（2026-11-28 のユーザー）。
   // 候補はこの見え方を作る前に解いてある（update が refreshCandidates を先に呼ぶ）。
-  for (const lay of layoutCache?.list ?? []) pts.push(lay.analysis.pivot);
-  // 縁に寸法線とラベルの分（左右 70 px、上下 45 px）を空ける。
-  return View.fit(pts, { ...box(), marginXPx: 70, marginYPx: 45 }, mirrored());
+  const all = View.fit([...pts, ...(layoutCache?.list ?? []).map((lay) => lay.analysis.pivot)], frame, mirrored());
+  // ただしグリッドが描けなくなるほどは縮小しない（2026-11-28 のユーザー：少なくとも
+  // グリッドは見える大きさに）。入りきらないときは扉とシリンダを真ん中にして、グリッドが
+  // 描ける倍率で止める。グリッドが細かく画面が狭ければ、扉やシリンダの端がはみ出すこともある。
+  const pitch = gridPitchMm();
+  if (pitch === null) return all;
+  const least = gridMinScale(frame, pitch, MAX_GRID_POINTS);
+  if (all.scale >= least) return all;
+  const core = View.fit(pts, frame, mirrored());
+  return new View(Math.max(least, core.scale), core.cxMm, core.cyMm, mirrored());
 }
 
 /** @param {Analysis} a */
