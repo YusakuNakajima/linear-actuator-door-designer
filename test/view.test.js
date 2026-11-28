@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { MAX_EVENT_ZOOM, MAX_SCALE, View, wheelZoomFactor } from "../src/view.js";
+import { BUTTON_ZOOM, MAX_EVENT_ZOOM, MAX_SCALE, View, wheelZoomFactor } from "../src/view.js";
 
 const BOX = { widthPx: 800, heightPx: 600, topPx: 100 };
 
@@ -79,4 +79,16 @@ test("a mirrored view puts +x on the left and maps back to the same point", () =
   const back = zoomed.toWorld(mx, my, box);
   assert.ok(Math.abs(back.xMm - p.xMm) < 1e-9 && Math.abs(back.yMm - p.yMm) < 1e-9);
   assert.ok(View.fit([p, { xMm: 0, yMm: 0 }], { ...box, marginXPx: 10, marginYPx: 10 }, true).mirrored);
+});
+
+test("a zoom button step and its inverse return to the same view", () => {
+  const box = { widthPx: 400, heightPx: 300, topPx: 40 };
+  const v = new View(2, 10, -20);
+  const cx = box.widthPx / 2;
+  const cy = box.topPx + (box.heightPx - box.topPx) / 2;
+  const back = v.zoomedAt(cx, cy, BUTTON_ZOOM, box).zoomedAt(cx, cy, 1 / BUTTON_ZOOM, box);
+  assert.ok(Math.abs(back.scale - v.scale) < 1e-9);
+  assert.ok(Math.abs(back.cxMm - v.cxMm) < 1e-9 && Math.abs(back.cyMm - v.cyMm) < 1e-9);
+  // Zooming about the middle keeps the middle where it was.
+  assert.deepEqual(v.zoomedAt(cx, cy, BUTTON_ZOOM, box).toWorld(cx, cy, box), v.toWorld(cx, cy, box));
 });

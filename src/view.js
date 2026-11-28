@@ -12,6 +12,8 @@ export const WHEEL_PX_ZOOM = 1.0018;
 export const PINCH_PX_ZOOM = 1.01;
 // 1回のイベントで変える倍率の上限（トラックパッドの勢いで飛ばないように）。
 export const MAX_EVENT_ZOOM = 1.25;
+// 拡大・縮小のボタン1回の倍率。
+export const BUTTON_ZOOM = 1.25;
 // deltaMode が行（1）・ページ（2）のときの、1単位の px。
 const LINE_PX = 16;
 const PAGE_PX = 400;

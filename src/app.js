@@ -18,7 +18,7 @@ import {
   percent,
   report,
 } from "./report.js";
-import { View, wheelZoomFactor } from "./view.js";
+import { BUTTON_ZOOM, View, wheelZoomFactor } from "./view.js";
 
 /** @typedef {import("./mechanism.js").Analysis} Analysis */
 /** @typedef {import("./mechanism.js").Door} Door */
@@ -854,6 +854,20 @@ plan.addEventListener(
   },
   { passive: false },
 );
+
+// 拡大・縮小のボタン：図の真ん中（値の帯の下）を動かさずに BUTTON_ZOOM 倍する。
+/** @param {number} factor */
+function zoomByButton(factor) {
+  const a = current?.analysis;
+  if (!a) return;
+  if (!view) view = fitView(a);
+  const b = box();
+  view = view.zoomedAt(b.widthPx / 2, b.topPx + (b.heightPx - b.topPx) / 2, factor, b);
+  manualView = true;
+  draw();
+}
+$("#zoom-in", HTMLButtonElement).addEventListener("click", () => zoomByButton(BUTTON_ZOOM));
+$("#zoom-out", HTMLButtonElement).addEventListener("click", () => zoomByButton(1 / BUTTON_ZOOM));
 
 $("#fit", HTMLButtonElement).addEventListener("click", () => {
   manualView = false;
