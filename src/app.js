@@ -239,6 +239,9 @@ function fitView(a) {
   for (let i = 0; i < a.samples.length; i += step) pts.push(attachment(a.door, a.samples[i].angleDeg));
   const t = (a.door.openDeg * Math.PI) / 180;
   pts.push(point(doorLen * Math.cos(t), doorLen * Math.sin(t)));
+  // 「全体」には、置ける配置（配置とシリンダの候補の支点）も入れる（2026-11-28 のユーザー）。
+  // 候補はこの見え方を作る前に解いてある（update が refreshCandidates を先に呼ぶ）。
+  for (const lay of layoutCache?.list ?? []) pts.push(lay.analysis.pivot);
   // 縁に寸法線とラベルの分（左右 70 px、上下 45 px）を空ける。
   return View.fit(pts, { ...box(), marginXPx: 70, marginYPx: 45 }, mirrored());
 }
