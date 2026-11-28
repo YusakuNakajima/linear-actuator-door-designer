@@ -17,7 +17,8 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 
 /**
  * @typedef {object} Inputs 画面の入力。数値も入れられた文字列のまま。
- * @property {string} radius 回転半径 mm
+ * @property {string} width ドアの長さ mm（蝶番から扉の端まで）
+ * @property {string} pin ピンの位置 mm（扉の端から内側へ。回転半径 ＝ 長さ − これ）
  * @property {string} offset 取付の外側オフセット mm（空欄は 0）
  * @property {string} open 開き角 °
  * @property {Opening} opening
@@ -29,7 +30,16 @@ import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 
 // 最初に入っている値は図を出すための例で、実測でも推奨でもない。
 // グリッドの間隔は選びやすさのための画面の設定で、設計の値ではない。
-export const EXAMPLE = Object.freeze({ radius: "300", offset: "0", open: "90", px: "500", py: "-550", grid: "50" });
+// 長さ 320・ピン 20 は、回転半径 300 にするための例。
+export const EXAMPLE = Object.freeze({
+  width: "320",
+  pin: "20",
+  offset: "0",
+  open: "90",
+  px: "500",
+  py: "-550",
+  grid: "50",
+});
 
 // MiniFlex600 のドア開けの例（ユーザーのセル）。
 // シリンダ：CDG1CA32-350Z1-M9BWL（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの
@@ -42,7 +52,8 @@ export const EXAMPLE = Object.freeze({ radius: "300", offset: "0", open: "90", p
 export const MINIFLEX600_DOOR_WIDTH_MM = 395;
 export const MINIFLEX600_PIN_FROM_EDGE_MM = 20;
 export const MINIFLEX600_EXAMPLE = Object.freeze({
-  radius: String(MINIFLEX600_DOOR_WIDTH_MM - MINIFLEX600_PIN_FROM_EDGE_MM),
+  width: String(MINIFLEX600_DOOR_WIDTH_MM),
+  pin: String(MINIFLEX600_PIN_FROM_EDGE_MM),
   strokeMm: 350,
   bore: 32,
 });
@@ -105,8 +116,13 @@ export function parseNumber(text, what) {
  * @returns {Door}
  */
 export function doorOf(inputs) {
+  const widthMm = parseNumber(inputs.width, "ドアの長さ");
+  const pinMm = parseNumber(inputs.pin, "ピンの位置");
+  if (!(widthMm > 0)) throw new InputError("ドアの長さは 0 より大きくしてください");
+  if (!(pinMm >= 0)) throw new InputError("ピンの位置は 0 以上にしてください（扉の端から内側へ測る）");
+  if (!(pinMm < widthMm)) throw new InputError("ピンの位置はドアの長さより短くしてください（ピンが扉の上に乗るように）");
   return {
-    radiusMm: parseNumber(inputs.radius, "回転半径"),
+    radiusMm: widthMm - pinMm,
     openDeg: parseNumber(inputs.open, "開き角"),
     offsetMm: inputs.offset.trim() ? parseNumber(inputs.offset, "オフセット") : 0,
   };
@@ -146,6 +162,7 @@ export function whyNotFits(r) {
  * @typedef {object} Report
  * @property {Analysis | null} analysis
  * @property {Door | null} door
+ * @property {number | null} doorWidthMm ドアの長さ（図に扉を描く長さ）
  * @property {Cg1} cylinder
  * @property {StrokeRange | null} range
  * @property {boolean} buyable 設計できて、前提の CG1 が付く
@@ -165,6 +182,7 @@ export function report(inputs) {
   const out = {
     analysis: null,
     door: null,
+    doorWidthMm: null,
     cylinder,
     range: null,
     buyable: false,
@@ -177,6 +195,7 @@ export function report(inputs) {
   try {
     const door = doorOf(inputs);
     out.door = door;
+    out.doorWidthMm = parseNumber(inputs.width, "ドアの長さ");
     const pivot = point(parseNumber(inputs.px, "支点 x"), parseNumber(inputs.py, "支点 y"));
     const a = analyse(door, pivot, inputs.opening);
     out.analysis = a;
@@ -200,7 +219,7 @@ export function report(inputs) {
       );
       out.summary = summaryOf(a, r);
     }
-    lines.push(...describe(a, r, inputs.hand));
+    lines.push(...describe(a, r, inputs));
   } catch (e) {
     if (!(e instanceof InputError)) throw e;
     out.analysis = null;
@@ -249,10 +268,10 @@ function summaryOf(a, r) {
 /**
  * @param {Analysis} a
  * @param {StrokeRange} r
- * @param {Hand} hand
+ * @param {Inputs} inputs
  * @returns {string[]}
  */
-function describe(a, r, hand) {
+function describe(a, r, inputs) {
   const out = [
     `支点 (${f(a.pivot.xMm)}, ${f(a.pivot.yMm)}) mm`,
     `ピン間：閉 ${f(a.closedMm)} mm ／ 開 ${f(a.openMm)} mm`,
@@ -272,9 +291,9 @@ function describe(a, r, hand) {
   const d = a.door;
   out.push(
     "",
-    `入れた値：回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、` +
+    `入れた値：ドアの長さ ${inputs.width.trim()} mm、ピンの位置 ${inputs.pin.trim()} mm（端から）→ 回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、` +
       `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm、` +
-      `蝶番が${hand === "right" ? "右（図は左右反転、x は閉じた扉の向き）" : "左"}`,
+      `蝶番が${inputs.hand === "right" ? "右（図は左右反転、x は閉じた扉の向き）" : "左"}`,
   );
   return out;
 }

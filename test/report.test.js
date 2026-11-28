@@ -11,7 +11,8 @@ import { EXAMPLE, MINIFLEX600_EXAMPLE, doorOf, g, miniflexPivot, parseNumber, pe
 /** @param {Partial<Inputs>} [over] @returns {Inputs} */
 function inputs(over = {}) {
   return {
-    radius: EXAMPLE.radius,
+    width: EXAMPLE.width,
+    pin: EXAMPLE.pin,
     offset: EXAMPLE.offset,
     open: EXAMPLE.open,
     opening: "extend",
@@ -24,12 +25,13 @@ function inputs(over = {}) {
 }
 
 /**
- * The MiniFlex600 example as the button enters it: the door's radius and bore, and the
+ * The MiniFlex600 example as the button enters it: the door's length, pin and bore, and the
  * pivot where the example cylinder spans closed to open, written as the button writes it.
  * @param {Partial<Inputs>} [over]
  */
 function miniflex(over = {}) {
-  const base = inputs({ radius: MINIFLEX600_EXAMPLE.radius, bore: MINIFLEX600_EXAMPLE.bore, ...over });
+  const door = { width: MINIFLEX600_EXAMPLE.width, pin: MINIFLEX600_EXAMPLE.pin };
+  const base = inputs({ ...door, bore: MINIFLEX600_EXAMPLE.bore, ...over });
   const p = miniflexPivot(doorOf(base), base.opening);
   assert.ok(p);
   return { ...base, px: p.xMm.toFixed(2), py: p.yMm.toFixed(2), ...over };
@@ -41,10 +43,11 @@ function miniflex(over = {}) {
  * @param {number} retractedMm
  */
 function spanning(retractedMm) {
-  const base = inputs({ radius: MINIFLEX600_EXAMPLE.radius });
+  const door = { width: MINIFLEX600_EXAMPLE.width, pin: MINIFLEX600_EXAMPLE.pin };
+  const base = inputs(door);
   const [p] = pivotsFor(doorOf(base), { retractedMm, strokeMm: MINIFLEX600_EXAMPLE.strokeMm }, "extend");
   assert.ok(p);
-  return inputs({ radius: MINIFLEX600_EXAMPLE.radius, px: String(p.xMm), py: String(p.yMm) });
+  return inputs({ ...door, px: String(p.xMm), py: String(p.yMm) });
 }
 
 const text = (/** @type {{ lines: string[] }} */ r) => r.lines.join("\n");
@@ -59,7 +62,7 @@ test("the first example fits the assumed CG1", () => {
 
 test("the MiniFlex600 example puts the pivot where CG1 φ32 st350 spans the door", () => {
   // MiniFlex600: door 395 mm wide, pin 20 mm in from the edge.
-  assert.equal(MINIFLEX600_EXAMPLE.radius, "375");
+  assert.equal(doorOf(miniflex()).radiusMm, 375);
   // Body 131 + 30 - 10.5 = 150.5 mm plus the 350 mm stroke.
   assert.equal(cg1(32).retractedMm(350), 500.5);
   const r = report(miniflex());
@@ -74,7 +77,7 @@ test("the MiniFlex600 example puts the pivot where CG1 φ32 st350 spans the door
   assert.equal(r.summary?.headline, "ストローク 350 mm（受注生産）");
   assert.ok(r.lines[0].startsWith("■ 買うシリンダ：CG1 φ32"), r.lines[0]);
   assert.ok(r.lines[0].includes("ストローク 350 mm（受注生産）"), r.lines[0]);
-  assert.ok(t.includes("入れた値：回転半径 r 375 mm"), t);
+  assert.ok(t.includes("入れた値：ドアの長さ 395 mm、ピンの位置 20 mm（端から）→ 回転半径 r 375 mm"), t);
 });
 
 test("the MiniFlex600 pivot follows the opening direction", () => {
@@ -107,7 +110,15 @@ test("a stroke that cannot fit inside the cylinder is not designable", () => {
 });
 
 test("bad input is reported, not thrown", () => {
-  for (const over of [{ radius: "abc" }, { radius: "" }, { open: "200" }, { px: "1e999" }]) {
+  for (const over of [
+    { width: "abc" },
+    { width: "" },
+    { pin: "" },
+    { pin: "-1" },
+    { pin: "320" },
+    { open: "200" },
+    { px: "1e999" },
+  ]) {
     const r = report(inputs(over));
     assert.equal(r.analysis, null);
     assert.equal(r.problem, "設計できません");
@@ -123,6 +134,14 @@ test("no MiniFlex600 pivot when the cylinder cannot span the door's travel", () 
 test("there is no force or pressure input any more", () => {
   const t = text(report(miniflex()));
   for (const word of ["MPa", "トルク", "推力", "負荷率"]) assert.ok(!t.includes(word), word);
+});
+
+test("the radius is the door's length less the pin's distance from its edge", () => {
+  assert.equal(doorOf(inputs()).radiusMm, 300);
+  assert.equal(doorOf(inputs({ width: "395", pin: "0" })).radiusMm, 395);
+  const t = text(report(inputs()));
+  assert.ok(t.includes("ドアの長さ 320 mm、ピンの位置 20 mm（端から）→ 回転半径 r 300 mm"), t);
+  assert.equal(report(inputs()).doorWidthMm, 320);
 });
 
 test("number formatting matches the Python tool", () => {

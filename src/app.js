@@ -93,7 +93,8 @@ let layoutCache = null;
 /** @returns {Inputs} */
 function readInputs() {
   return {
-    radius: field("radius").value,
+    width: field("width").value,
+    pin: field("pin").value,
     offset: field("offset").value,
     open: field("open").value,
     opening: checked("opening") === "retract" ? "retract" : "extend",
@@ -120,6 +121,7 @@ function update() {
   const c = r.cylinder;
   $("#cg1-note", HTMLElement).textContent = `${c.name}　縮めピン間 ≒ ${g(c.bodyMm)} ＋ ストローク（推定）`;
   showResult(r);
+  $("#radius-note", HTMLElement).textContent = r.door ? `→ 回転半径 r ＝ ${g(r.door.radiusMm)} mm（蝶番からピンまで）` : "";
   refreshCandidates(inputs);
   if (r.analysis) {
     const open = r.analysis.door.openDeg;
@@ -226,9 +228,12 @@ function box() {
   return { widthPx: plan.clientWidth, heightPx: plan.clientHeight, topPx: LEGEND_PX };
 }
 
+/** 図に扉を描く長さ：ドアの長さ。 @param {Analysis} a */
+const doorLength = (a) => Math.max(current?.doorWidthMm ?? a.door.radiusMm, 1);
+
 /** @param {Analysis} a */
 function fitView(a) {
-  const doorLen = Math.max(a.door.radiusMm * 1.15, 1);
+  const doorLen = doorLength(a);
   const pts = [point(0, 0), point(doorLen, doorLen), a.pivot, point(-doorLen * 0.2, -doorLen * 0.2)];
   const step = Math.max(1, Math.floor(a.samples.length / 12));
   for (let i = 0; i < a.samples.length; i += step) pts.push(attachment(a.door, a.samples[i].angleDeg));
@@ -349,7 +354,7 @@ function draw() {
   const b = box();
   /** @param {Point} p */
   const S = (p) => v.toScreen(p, b);
-  const doorLen = a.door.radiusMm * 1.15;
+  const doorLen = doorLength(a);
   drawGrid(ctx, a, w, h);
 
   /** @param {number} angle */
@@ -875,7 +880,8 @@ rowsEl.addEventListener("keydown", (e) => {
 
 $("#miniflex", HTMLButtonElement).addEventListener("click", () => {
   field("bore").value = String(MINIFLEX600_EXAMPLE.bore);
-  field("radius").value = MINIFLEX600_EXAMPLE.radius;
+  field("width").value = MINIFLEX600_EXAMPLE.width;
+  field("pin").value = MINIFLEX600_EXAMPLE.pin;
   // 支点は例のシリンダがストロークの両端で閉・開になるところ。扉の他の値が今の入力で
   // 読めないか、そういう支点が無ければ、支点は今のままにする（結果の欄が理由を言う）。
   try {

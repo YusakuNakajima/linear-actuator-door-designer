@@ -22,7 +22,9 @@
       <form id="form" autocomplete="off">
         <fieldset>
           <legend>扉（上から見て、蝶番が原点）</legend>
-          <label class="row">回転半径 <input name="radius" inputmode="decimal" /> mm</label>
+          <label class="row">ドアの長さ（蝶番から端） <input name="width" inputmode="decimal" /> mm</label>
+          <label class="row">ピンの位置（端から内側） <input name="pin" inputmode="decimal" /> mm</label>
+          <p class="note" id="radius-note"></p>
           <label class="row">取付の外側オフセット <input name="offset" inputmode="decimal" /> mm</label>
           <label class="row">開き角 <input name="open" inputmode="decimal" /> °</label>
           <span class="row">
@@ -49,7 +51,7 @@
 
         <button type="button" id="miniflex">MiniFlex600 のドア開けの例を入れる</button>
         <p class="note">
-          扉の幅 395 mm、ピンは先端から 20 mm（r = 375）<br />
+          ドアの長さ 395 mm、ピンは端から 20 mm（r = 375）<br />
           シリンダ CDG1CA32-350Z1（φ32、ストローク 350）が、閉と開でストロークの両端になる支点に置く
         </p>
       </form>
