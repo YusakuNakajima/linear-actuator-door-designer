@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { EXAMPLE, MINIFLEX600_EXAMPLE, g, parseNumber, percent, report } from "../src/report.js";
+import { cg1 } from "../src/cg1.js";
+import { pivotsFor } from "../src/mechanism.js";
+import { EXAMPLE, MINIFLEX600_EXAMPLE, doorOf, g, miniflexPivot, parseNumber, percent, report } from "../src/report.js";
 
 /** @typedef {import("../src/report.js").Inputs} Inputs */
 
@@ -13,27 +15,37 @@ function inputs(over = {}) {
     offset: EXAMPLE.offset,
     open: EXAMPLE.open,
     opening: "extend",
+    hand: "left",
     bore: 32,
-    mode: "pivot",
     px: EXAMPLE.px,
     py: EXAMPLE.py,
-    retracted: "",
-    stroke: "",
-    solution: 0,
     ...over,
   };
 }
 
-/** The MiniFlex600 example as the button enters it. @param {Partial<Inputs>} [over] */
-const miniflex = (over = {}) =>
-  inputs({
-    radius: MINIFLEX600_EXAMPLE.radius,
-    stroke: MINIFLEX600_EXAMPLE.stroke,
-    retracted: MINIFLEX600_EXAMPLE.retracted,
-    bore: MINIFLEX600_EXAMPLE.bore,
-    mode: "cylinder",
-    ...over,
-  });
+/**
+ * The MiniFlex600 example as the button enters it: the door's radius and bore, and the
+ * pivot where the example cylinder spans closed to open, written as the button writes it.
+ * @param {Partial<Inputs>} [over]
+ */
+function miniflex(over = {}) {
+  const base = inputs({ radius: MINIFLEX600_EXAMPLE.radius, bore: MINIFLEX600_EXAMPLE.bore, ...over });
+  const p = miniflexPivot(doorOf(base), base.opening);
+  assert.ok(p);
+  return { ...base, px: p.xMm.toFixed(2), py: p.yMm.toFixed(2), ...over };
+}
+
+/**
+ * The pivot where a cylinder with this retracted length and the example's stroke spans
+ * closed to open, at full precision.
+ * @param {number} retractedMm
+ */
+function spanning(retractedMm) {
+  const base = inputs({ radius: MINIFLEX600_EXAMPLE.radius });
+  const [p] = pivotsFor(doorOf(base), { retractedMm, strokeMm: MINIFLEX600_EXAMPLE.strokeMm }, "extend");
+  assert.ok(p);
+  return inputs({ radius: MINIFLEX600_EXAMPLE.radius, px: String(p.xMm), py: String(p.yMm) });
+}
 
 const text = (/** @type {{ lines: string[] }} */ r) => r.lines.join("\n");
 
@@ -45,47 +57,46 @@ test("the first example fits the assumed CG1", () => {
   assert.ok(r.summary);
 });
 
-test("the MiniFlex600 example takes the retracted length from CG1 φ32", () => {
+test("the MiniFlex600 example puts the pivot where CG1 φ32 st350 spans the door", () => {
   // MiniFlex600: door 395 mm wide, pin 20 mm in from the edge.
   assert.equal(MINIFLEX600_EXAMPLE.radius, "375");
+  // Body 131 + 30 - 10.5 = 150.5 mm plus the 350 mm stroke.
+  assert.equal(cg1(32).retractedMm(350), 500.5);
   const r = report(miniflex());
   const t = text(r);
   assert.ok(!t.includes("入力を確かめてください"), t);
   const a = r.analysis;
   assert.ok(a?.works);
-  // Body 131 + 30 - 10.5 = 150.5 mm plus the 350 mm stroke.
-  assert.ok(Math.abs(a.strokeMm - 350) < 1e-6);
-  assert.ok(Math.abs(a.retractedMm - 500.5) < 1e-6);
-  assert.ok(t.includes("150.5 ＋ ストローク 350 ＝ 500.5 mm"), t);
+  // The pivot is written to 0.01 mm, so the lengths are the cylinder's within that.
+  assert.ok(Math.abs(a.retractedMm - 500.5) < 0.2, String(a.retractedMm));
+  assert.ok(Math.abs(a.strokeMm - 350) < 0.2, String(a.strokeMm));
   assert.ok(r.buyable);
   assert.equal(r.summary?.headline, "ストローク 350 mm（受注生産）");
-  assert.ok(r.summary?.usage.startsWith("使用率 100%"));
   assert.ok(r.lines[0].startsWith("■ 買うシリンダ：CG1 φ32"), r.lines[0]);
-  assert.ok(r.lines[0].includes("ストローク 350 mm（受注生産）、ストローク使用率 100%"));
+  assert.ok(r.lines[0].includes("ストローク 350 mm（受注生産）"), r.lines[0]);
   assert.ok(t.includes("入れた値：回転半径 r 375 mm"), t);
-  assert.ok(t.includes("縮めたときのピン間 （空欄。CG1 で 500.5） mm"), t);
-  assert.equal(r.solutions.length, 2);
+});
+
+test("the MiniFlex600 pivot follows the opening direction", () => {
+  const extend = miniflex({ opening: "extend" });
+  const retract = miniflex({ opening: "retract" });
+  assert.notDeepEqual([extend.px, extend.py], [retract.px, retract.py]);
+  assert.ok(report(retract).buyable);
 });
 
 test("a retracted length 0.5 mm short fits by screwing the knuckle", () => {
-  const r = report(miniflex({ retracted: "500" }));
+  const r = report(spanning(500));
   assert.ok(Math.abs((r.analysis?.retractedMm ?? 0) - 500) < 1e-6);
   assert.ok(r.buyable);
   assert.ok(text(r).includes("ナックルのねじ込みを 0.5 mm 深くして付ける"), text(r));
 });
 
 test("a retracted length 20 mm short does not fit even with the adjustment", () => {
-  const r = report(miniflex({ retracted: "480" }));
+  const r = report(spanning(480));
   assert.ok(!r.buyable);
   assert.ok(r.lines[0].includes("が付きません"), r.lines[0]);
   assert.ok(r.problemReason?.includes("±5 mm"));
   assert.equal(r.summary, null);
-});
-
-test("the second solution can be chosen", () => {
-  const [one, two] = [0, 1].map((solution) => report(miniflex({ solution })).analysis?.pivot);
-  assert.ok(one && two);
-  assert.notDeepEqual(one, two);
 });
 
 test("a stroke that cannot fit inside the cylinder is not designable", () => {
@@ -93,9 +104,6 @@ test("a stroke that cannot fit inside the cylinder is not designable", () => {
   assert.ok(r.analysis && !r.analysis.designable);
   assert.ok(r.lines[0].startsWith("■ この支点では設計できません"));
   assert.ok(r.problemReason?.includes("シリンダはありません"));
-  const c = report(inputs({ mode: "cylinder", retracted: "300", stroke: "400" }));
-  assert.equal(c.analysis, null);
-  assert.ok(c.problemReason?.includes("シリンダはありません"), c.problemReason ?? "");
 });
 
 test("bad input is reported, not thrown", () => {
@@ -107,10 +115,9 @@ test("bad input is reported, not thrown", () => {
   }
 });
 
-test("no pivot when the cylinder cannot span the attachment's travel", () => {
-  const r = report(inputs({ mode: "cylinder", retracted: "1000", stroke: "900" }));
-  assert.equal(r.analysis, null);
-  assert.ok(r.problemReason?.includes("届く支点がありません"));
+test("no MiniFlex600 pivot when the cylinder cannot span the door's travel", () => {
+  // Opening 90° on a 100 mm radius moves the pin 141 mm: less than the 350 mm stroke.
+  assert.equal(miniflexPivot({ radiusMm: 100, openDeg: 90, offsetMm: 0 }, "extend"), null);
 });
 
 test("there is no force or pressure input any more", () => {

@@ -25,6 +25,12 @@
           <label class="row">回転半径 <input name="radius" inputmode="decimal" /> mm</label>
           <label class="row">取付の外側オフセット <input name="offset" inputmode="decimal" /> mm</label>
           <label class="row">開き角 <input name="open" inputmode="decimal" /> °</label>
+          <span class="row">
+            蝶番：
+            <label><input type="radio" name="hand" value="left" /> 左</label>
+            <label><input type="radio" name="hand" value="right" /> 右</label>
+          </span>
+          <p class="note">上から見た図で、扉が開く側が上。右にすると図を左右反転する（x は閉じた扉の向きのまま）</p>
           <p class="note">初めの値は図を出すための例です（実測ではない）</p>
         </fieldset>
 
@@ -41,33 +47,10 @@
           <p class="note" id="cg1-note"></p>
         </fieldset>
 
-        <fieldset>
-          <legend>支点の決め方</legend>
-          <label><input type="radio" name="mode" value="pivot" /> 支点の位置を入れる（図でドラッグも可）</label>
-          <div class="indent">
-            <label class="row">支点 x <input name="px" inputmode="decimal" /> mm</label>
-            <label class="row">支点 y <input name="py" inputmode="decimal" /> mm</label>
-            <label><input type="checkbox" name="snap" /> ドラッグをグリッドに合わせる（外すとフリー）</label>
-            <label class="row">グリッドの間隔 <input name="grid" inputmode="decimal" /> mm</label>
-            <p class="note">グリッドの点：緑＝設計できる支点、灰＝できない</p>
-          </div>
-          <label><input type="radio" name="mode" value="cylinder" /> 選んだシリンダから決める</label>
-          <div class="indent">
-            <label class="row">縮めたときのピン間 <input name="retracted" inputmode="decimal" /> mm</label>
-            <p class="note">（空欄なら CG1 の 本体の分＋ストローク）</p>
-            <label class="row">ストローク <input name="stroke" inputmode="decimal" /> mm</label>
-            <span class="row">
-              解：
-              <label><input type="radio" name="solution" value="0" /> 1</label>
-              <label><input type="radio" name="solution" value="1" /> 2</label>
-            </span>
-          </div>
-        </fieldset>
-
         <button type="button" id="miniflex">MiniFlex600 のドア開けの例を入れる</button>
         <p class="note">
           扉の幅 395 mm、ピンは先端から 20 mm（r = 375）<br />
-          シリンダ CDG1CA32-350Z1（φ32、ストローク 350）
+          シリンダ CDG1CA32-350Z1（φ32、ストローク 350）が、閉と開でストロークの両端になる支点に置く
         </p>
       </form>
 
@@ -83,6 +66,20 @@
               </button>
               <button type="button" id="fit">全体を表示</button>
             </span>
+          </div>
+          <!-- 支点は図でドラッグして決める。入力は form の外にあるので form 属性で form に入れる。 -->
+          <div class="pivot" id="pivot-controls">
+            <span class="pivot-lead">支点：図でドラッグ</span>
+            <span class="pivot-group">
+              <label><input form="form" type="checkbox" name="snap" /> グリッドに合わせる</label>
+              <label class="row">間隔 <input form="form" name="grid" inputmode="decimal" /> mm</label>
+            </span>
+            <span class="pivot-group">
+              <label><input form="form" type="checkbox" name="direct" /> 数値で入れる</label>
+              <label class="row">x <input form="form" name="px" inputmode="decimal" disabled /> mm</label>
+              <label class="row">y <input form="form" name="py" inputmode="decimal" disabled /> mm</label>
+            </span>
+            <span class="note">グリッドの点：緑＝設計できる支点、灰＝できない</span>
           </div>
         </div>
         <canvas id="plot" aria-label="開ける向きに効く腕の長さ"></canvas>

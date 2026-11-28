@@ -5,7 +5,7 @@
  */
 
 import { CG1, buyable, layouts } from "./cg1.js";
-import { analyse, attachment, distanceMm, point, snap } from "./mechanism.js";
+import { InputError, analyse, attachment, distanceMm, point, snap } from "./mechanism.js";
 import {
   CANDIDATES_HELP,
   DEFAULT_BORE_MM,
@@ -14,6 +14,7 @@ import {
   MINIFLEX600_EXAMPLE,
   doorOf,
   g,
+  miniflexPivot,
   percent,
   report,
 } from "./report.js";
@@ -96,13 +97,10 @@ function readInputs() {
     offset: field("offset").value,
     open: field("open").value,
     opening: checked("opening") === "retract" ? "retract" : "extend",
+    hand: checked("hand") === "right" ? "right" : "left",
     bore: Number(field("bore").value),
-    mode: checked("mode") === "cylinder" ? "cylinder" : "pivot",
     px: field("px").value,
     py: field("py").value,
-    retracted: field("retracted").value,
-    stroke: field("stroke").value,
-    solution: Number(checked("solution") || "0"),
   };
 }
 
@@ -129,6 +127,11 @@ function update() {
     if (Number(angleInput.value) > open) angleInput.value = String(open);
   }
   if (gesture?.kind !== "pivot" && !manualView) view = null;
+  // 蝶番の側を変えたら、手で動かした後でも全体を描き直す。
+  if (view && view.mirrored !== mirrored()) {
+    view = null;
+    manualView = false;
+  }
   draw();
 }
 
@@ -190,7 +193,6 @@ function chooseCandidate(tr) {
   const lay = layoutCache?.list[Number(/** @type {HTMLElement} */ (tr).dataset.index)];
   if (!lay) return;
   for (const row of rowsEl.children) row.setAttribute("aria-selected", String(row === tr));
-  check("mode", "pivot");
   field("px").value = lay.analysis.pivot.xMm.toFixed(1);
   field("py").value = lay.analysis.pivot.yMm.toFixed(1);
   manualView = false;
@@ -217,6 +219,9 @@ function context(canvas) {
   return { ctx, w, h };
 }
 
+/** 蝶番が右の扉：図を左右反転して描く。 */
+const mirrored = () => checked("hand") === "right";
+
 function box() {
   return { widthPx: plan.clientWidth, heightPx: plan.clientHeight, topPx: LEGEND_PX };
 }
@@ -230,7 +235,7 @@ function fitView(a) {
   const t = (a.door.openDeg * Math.PI) / 180;
   pts.push(point(doorLen * Math.cos(t), doorLen * Math.sin(t)));
   // 縁に寸法線とラベルの分（左右 70 px、上下 45 px）を空ける。
-  return View.fit(pts, { ...box(), marginXPx: 70, marginYPx: 45 });
+  return View.fit(pts, { ...box(), marginXPx: 70, marginYPx: 45 }, mirrored());
 }
 
 /** @param {Analysis} a */
@@ -261,12 +266,12 @@ function font(ctx, sizePx, bold = false) {
  * @param {number} y
  * @param {string} text
  * @param {string} colour
- * @param {"center" | "left"} [align]
+ * @param {"center" | "left" | "right"} [align] (x, y) が文字の真ん中・左端・右端
  */
 function label(ctx, x, y, text, colour, align = "center") {
   font(ctx, 12);
   const w = ctx.measureText(text).width;
-  const left = align === "center" ? x - w / 2 : x;
+  const left = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
   ctx.fillStyle = "rgba(255,255,255,0.92)";
   ctx.fillRect(left - 3, y - 9, w + 6, 18);
   ctx.fillStyle = colour;
@@ -345,7 +350,7 @@ function draw() {
   /** @param {Point} p */
   const S = (p) => v.toScreen(p, b);
   const doorLen = a.door.radiusMm * 1.15;
-  if (checked("mode") === "pivot") drawGrid(ctx, a, w, h);
+  drawGrid(ctx, a, w, h);
 
   /** @param {number} angle */
   const doorEnd = (angle) => {
@@ -378,15 +383,16 @@ function draw() {
   polyline(ctx, [S(a.pivot), S(bodyEnd)], { colour, width: 12 });
   polyline(ctx, [S(bodyEnd), S(at)], { colour: "#555", width: 3 });
 
-  drawDimensions(ctx, a, angle, length, S, v.scale);
+  drawDimensions(ctx, a, angle, length, S, v);
 
   dot(ctx, ...S(hinge), 6, "black");
   dot(ctx, ...S(a.pivot), 6, colour);
   dot(ctx, ...S(at), 4, COLOUR.door);
   const [hx, hy] = S(hinge);
-  label(ctx, hx + 8, hy + 14, "蝶番", "#333", "left");
+  const side = v.sign;
+  label(ctx, hx + 8 * side, hy + 14, "蝶番", "#333", side > 0 ? "left" : "right");
   const [px, py] = S(a.pivot);
-  label(ctx, px + 10, py + 14, "支点", "#333", "left");
+  label(ctx, px + 10 * side, py + 14, "支点", "#333", side > 0 ? "left" : "right");
 
   // 上の帯は白く塗って値を出す。図を動かしても、図が値に重ならない。
   ctx.fillStyle = "#fff";
@@ -412,7 +418,7 @@ function drawHelp(ctx, w) {
   ctx.textBaseline = "top";
   [
     "上から見た図",
-    "+x：閉じた扉の向き　+y：扉が開く側",
+    `+x：閉じた扉の向き（図の${mirrored() ? "左" : "右"}）　+y：扉が開く側`,
     "右ドラッグか Shift＋ドラッグ：移動",
     "スクロール・ピンチ：拡大縮小",
   ].forEach((t, i) => ctx.fillText(t, w - 8, 8 + i * 17));
@@ -434,8 +440,9 @@ function drawGrid(ctx, a, w, h) {
   const key = JSON.stringify([a.door, a.opening, pitch, current.cylinder.boreMm]);
   if (gridCache?.key !== key) gridCache = { key, known: new Map() };
   const known = gridCache.known;
-  const i0 = Math.ceil(topLeft.xMm / pitch);
-  const i1 = Math.floor(bottomRight.xMm / pitch);
+  // 左右反転のときは画面の左端が図の x の大きい側。
+  const i0 = Math.ceil(Math.min(topLeft.xMm, bottomRight.xMm) / pitch);
+  const i1 = Math.floor(Math.max(topLeft.xMm, bottomRight.xMm) / pitch);
   const j0 = Math.ceil(bottomRight.yMm / pitch);
   const j1 = Math.floor(topLeft.yMm / pitch);
   if ((i1 - i0 + 1) * (j1 - j0 + 1) > MAX_GRID_POINTS) {
@@ -499,38 +506,46 @@ function dimension(ctx, [x1, y1], [x2, y2], shiftPx, text, colour) {
  * @param {number} angle
  * @param {number} lengthMm
  * @param {(p: Point) => [number, number]} S
- * @param {number} scale
+ * @param {View} v
  */
-function drawDimensions(ctx, a, angle, lengthMm, S, scale) {
+function drawDimensions(ctx, a, angle, lengthMm, S, v) {
   const door = a.door;
+  const scale = v.scale;
+  // 左右反転すると、画面の向きから作る寸法線の「横」も反対を向く。図の同じ側に描くため、
+  // ずらす量の符号を合わせる。
+  const side = v.sign;
+  const align = side > 0 ? "left" : "right";
   const hinge = point(0, 0);
   const { given, found } = COLOUR;
   // r：蝶番から取付点まで、閉じた扉に沿って。
-  dimension(ctx, S(hinge), S(point(door.radiusMm, 0)), 22, `r（回転半径）= ${g(door.radiusMm)} mm`, given);
+  dimension(ctx, S(hinge), S(point(door.radiusMm, 0)), 22 * side, `r（回転半径）= ${g(door.radiusMm)} mm`, given);
   // e：扉から取付点まで、扉に直角に。
   if (door.offsetMm) {
     dimension(ctx, S(point(door.radiusMm, 0)), S(attachment(door, 0)), 0, `e = ${g(door.offsetMm)} mm`, given);
   }
-  // θ：開き角の円弧（画面の y は下向きなので、角度は負の向きに描く）。
+  // θ：開き角の円弧（画面の y は下向きなので、角度は負の向きに描く。左右反転なら画面の
+  // 左（π）から、正の向きに）。
   const [hx, hy] = S(hinge);
   const rad = Math.max(28, door.radiusMm * scale * 0.35);
+  const openRad = (door.openDeg * Math.PI) / 180;
   ctx.beginPath();
-  ctx.arc(hx, hy, rad, 0, (-door.openDeg * Math.PI) / 180, true);
+  if (side > 0) ctx.arc(hx, hy, rad, 0, -openRad, true);
+  else ctx.arc(hx, hy, rad, Math.PI, Math.PI + openRad, false);
   ctx.strokeStyle = given;
   ctx.lineWidth = 1;
   ctx.stroke();
   const mid = (door.openDeg / 2) * (Math.PI / 180);
-  label(ctx, hx + (rad + 14) * Math.cos(mid), hy - (rad + 14) * Math.sin(mid), `θ（開き角）= ${g(door.openDeg)}°`, given, "left");
+  label(ctx, hx + side * (rad + 14) * Math.cos(mid), hy - (rad + 14) * Math.sin(mid), `θ（開き角）= ${g(door.openDeg)}°`, given, align);
 
-  // 支点の x・y：蝶番からの距離。支点を入れたときは入れた値、シリンダから決めたときは出た値。
-  const pivotColour = checked("mode") === "pivot" ? given : found;
+  // 支点の x・y：蝶番からの距離。入れた値。
+  const pivotColour = given;
   const sx = a.pivot.xMm >= 0 ? 1 : -1;
   if (Math.abs(a.pivot.xMm) > 1e-9) {
     dimension(
       ctx,
       S(point(0, a.pivot.yMm)),
       S(a.pivot),
-      34 * sx * (a.pivot.yMm < 0 ? 1 : -1),
+      34 * side * sx * (a.pivot.yMm < 0 ? 1 : -1),
       `支点 x = ${a.pivot.xMm.toFixed(0)} mm`,
       pivotColour,
     );
@@ -541,7 +556,7 @@ function drawDimensions(ctx, a, angle, lengthMm, S, scale) {
       ctx,
       S(point(a.pivot.xMm, 0)),
       S(a.pivot),
-      34 * sx * (a.pivot.yMm < 0 ? -1 : 1),
+      34 * side * sx * (a.pivot.yMm < 0 ? -1 : 1),
       `支点 y = ${a.pivot.yMm.toFixed(0)} mm`,
       pivotColour,
     );
@@ -573,7 +588,7 @@ function drawDimensions(ctx, a, angle, lengthMm, S, scale) {
 
   // 今の角度のピン間。
   const [x, y] = S(attachment(door, angle));
-  label(ctx, x + 8, y - 12, `L = ${lengthMm.toFixed(1)}（${angle.toFixed(0)}°）`, COLOUR.door, "left");
+  label(ctx, x + 8 * side, y - 12, `L = ${lengthMm.toFixed(1)}（${angle.toFixed(0)}°）`, COLOUR.door, align);
 }
 
 /**
@@ -712,7 +727,6 @@ function movePivot(e) {
   let p = view.toWorld(...local(e), box());
   const pitch = gridPitchMm();
   if (pitch !== null) p = snap(p, pitch);
-  check("mode", "pivot");
   // 図の見え方はドラッグの間は止めておき、支点がマウスから逃げないようにする。
   field("px").value = p.xMm.toFixed(0);
   field("py").value = p.yMm.toFixed(0);
@@ -862,15 +876,34 @@ rowsEl.addEventListener("keydown", (e) => {
 $("#miniflex", HTMLButtonElement).addEventListener("click", () => {
   field("bore").value = String(MINIFLEX600_EXAMPLE.bore);
   field("radius").value = MINIFLEX600_EXAMPLE.radius;
-  field("stroke").value = MINIFLEX600_EXAMPLE.stroke;
-  field("retracted").value = MINIFLEX600_EXAMPLE.retracted;
-  check("mode", "cylinder");
+  // 支点は例のシリンダがストロークの両端で閉・開になるところ。扉の他の値が今の入力で
+  // 読めないか、そういう支点が無ければ、支点は今のままにする（結果の欄が理由を言う）。
+  try {
+    const pivot = miniflexPivot(doorOf(readInputs()), readInputs().opening);
+    // 0.01 mm まで書く：0.1 mm に丸めると要るストロークが 350 を僅かに超え、351 を買うと出る。
+    if (pivot) {
+      field("px").value = pivot.xMm.toFixed(2);
+      field("py").value = pivot.yMm.toFixed(2);
+    }
+  } catch (e) {
+    if (!(e instanceof InputError)) throw e;
+  }
   manualView = false;
   update();
 });
 
 form.addEventListener("input", update);
 form.addEventListener("change", update);
+// 支点の操作は図の下（form の外）にあるので、そこでも拾う。
+const pivotControls = $("#pivot-controls", HTMLElement);
+pivotControls.addEventListener("input", update);
+pivotControls.addEventListener("change", update);
+// 支点の数値は「数値で入れる」を付けたときだけ打てる。ふだんはドラッグの値を見せるだけ。
+const direct = /** @type {HTMLInputElement} */ (field("direct"));
+const showDirect = () => {
+  for (const name of ["px", "py"]) /** @type {HTMLInputElement} */ (field(name)).disabled = !direct.checked;
+};
+direct.addEventListener("change", showDirect);
 form.addEventListener("submit", (e) => e.preventDefault());
 angleInput.addEventListener("input", draw);
 new ResizeObserver(() => {
@@ -892,8 +925,9 @@ bore.replaceChildren(
 bore.value = String(DEFAULT_BORE_MM);
 for (const [k, v] of Object.entries(EXAMPLE)) field(k).value = v;
 /** @type {HTMLInputElement} */ (field("snap")).checked = true;
+direct.checked = false;
+showDirect();
 check("opening", "extend");
-check("mode", "pivot");
-check("solution", "0");
+check("hand", "left");
 $("#disclaimer", HTMLElement).textContent = DISCLAIMER;
 update();

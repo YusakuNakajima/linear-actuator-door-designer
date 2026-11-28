@@ -5,13 +5,14 @@
  */
 
 import { ADJUST_MM, CATALOGUE, buyable, cg1, strokeRange } from "./cg1.js";
-import { InputError, analyse, pivotsFor, point, travelMm } from "./mechanism.js";
+import { InputError, analyse, pivotsFor, point } from "./mechanism.js";
 
 /** @typedef {import("./mechanism.js").Analysis} Analysis */
 /** @typedef {import("./mechanism.js").Door} Door */
 /** @typedef {import("./mechanism.js").Opening} Opening */
 /** @typedef {import("./mechanism.js").Point} Point */
 /** @typedef {import("./cg1.js").Cg1} Cg1 */
+/** @typedef {"left" | "right"} Hand 上から見た図で、蝶番が左（閉じた扉は右へ延びる）か右か。 */
 /** @typedef {import("./cg1.js").StrokeRange} StrokeRange */
 
 /**
@@ -20,13 +21,10 @@ import { InputError, analyse, pivotsFor, point, travelMm } from "./mechanism.js"
  * @property {string} offset 取付の外側オフセット mm（空欄は 0）
  * @property {string} open 開き角 °
  * @property {Opening} opening
+ * @property {Hand} hand 図で蝶番が左か右か（計算は変わらず、図を左右反転するだけ）
  * @property {number} bore 前提の CG1 の内径 mm
- * @property {"pivot" | "cylinder"} mode 支点の位置を入れるか、選んだシリンダから決めるか
  * @property {string} px 支点 x mm
  * @property {string} py 支点 y mm
- * @property {string} retracted 縮めたときのピン間 mm（空欄なら CG1 の本体の分＋ストローク）
- * @property {string} stroke ストローク mm
- * @property {number} solution 支点の解の番号（0 か 1）
  */
 
 // 最初に入っている値は図を出すための例で、実測でも推奨でもない。
@@ -36,7 +34,8 @@ export const EXAMPLE = Object.freeze({ radius: "300", offset: "0", open: "90", p
 // MiniFlex600 のドア開けの例（ユーザーのセル）。
 // シリンダ：CDG1CA32-350Z1-M9BWL（「XRD ドア開閉 物品要件リスト」2026-11-10 のユーザーの
 //   文書）。内径 32 mm、ストローク 350 mm、1山クレビス形。縮めたときのピン間はその文書に
-//   無いので、空欄にして前提の CG1 から出す。
+//   無いので、前提の CG1 から出す。支点は、このシリンダが閉で縮み切り・開で伸び切る
+//   （縮んで開くなら逆）ところに置く（`miniflexPivot`）。
 // 扉：幅（蝶番から先端まで）395 mm、ロッド先のピンは先端から 20 mm 内側
 //   （2026-11-13 にユーザーがチャットで）。回転半径はその差の 375 mm。
 //   開き角とオフセットは聞いていないので、入っている値のままにする。
@@ -44,8 +43,7 @@ export const MINIFLEX600_DOOR_WIDTH_MM = 395;
 export const MINIFLEX600_PIN_FROM_EDGE_MM = 20;
 export const MINIFLEX600_EXAMPLE = Object.freeze({
   radius: String(MINIFLEX600_DOOR_WIDTH_MM - MINIFLEX600_PIN_FROM_EDGE_MM),
-  stroke: "350",
-  retracted: "",
+  strokeMm: 350,
   bore: 32,
 });
 
@@ -155,7 +153,6 @@ export function whyNotFits(r) {
  * @property {string | null} problemReason その理由（図の下に出す）
  * @property {Summary | null} summary
  * @property {string[]} lines 結果の全文（計算の詳細）
- * @property {Point[]} solutions シリンダから決めたときの支点の解
  */
 
 /**
@@ -175,13 +172,12 @@ export function report(inputs) {
     problemReason: null,
     summary: null,
     lines: [],
-    solutions: [],
   };
   const lines = out.lines;
   try {
     const door = doorOf(inputs);
     out.door = door;
-    const { pivot, notes, retractedText } = pivotOf(inputs, door, cylinder, out);
+    const pivot = point(parseNumber(inputs.px, "支点 x"), parseNumber(inputs.py, "支点 y"));
     const a = analyse(door, pivot, inputs.opening);
     out.analysis = a;
     const r = strokeRange(a, cylinder);
@@ -204,7 +200,7 @@ export function report(inputs) {
       );
       out.summary = summaryOf(a, r);
     }
-    lines.push(...notes, ...describe(a, r, inputs, retractedText));
+    lines.push(...describe(a, r, inputs.hand));
   } catch (e) {
     if (!(e instanceof InputError)) throw e;
     out.analysis = null;
@@ -217,60 +213,16 @@ export function report(inputs) {
 }
 
 /**
- * @param {Inputs} inputs
+ * MiniFlex600 の例のシリンダ（前提の CG1 の内径とストローク）が、閉と開でちょうど
+ * ストロークの両端になる支点。2つあれば 1 つめ、無ければ null。
  * @param {Door} door
- * @param {Cg1} cylinder
- * @param {Report} out
- * @returns {{ pivot: Point, notes: string[], retractedText: string }}
+ * @param {Opening} opening
+ * @returns {Point | null}
  */
-function pivotOf(inputs, door, cylinder, out) {
-  /** @type {string[]} */
-  const notes = [];
-  if (inputs.mode === "pivot") {
-    return {
-      pivot: point(parseNumber(inputs.px, "支点 x"), parseNumber(inputs.py, "支点 y")),
-      notes,
-      retractedText: "",
-    };
-  }
-  const stroke = parseNumber(inputs.stroke, "ストローク");
-  let retracted;
-  let retractedText;
-  if (inputs.retracted.trim()) {
-    retracted = parseNumber(inputs.retracted, "縮めたときのピン間");
-    retractedText = inputs.retracted.trim();
-  } else {
-    // 縮めピン間はストロークで決まる（前提の CG1 の本体の分＋ストローク）。
-    retracted = cylinder.retractedMm(stroke);
-    retractedText = `（空欄。CG1 で ${g(retracted)}）`;
-    notes.push(
-      `縮めたときのピン間は空欄なので、${cylinder.name} の本体の分 ${g(cylinder.bodyMm)} ＋ ` +
-        `ストローク ${g(stroke)} ＝ ${g(retracted)} mm としています。`,
-    );
-  }
-  if (stroke > retracted) {
-    throw new InputError(
-      `ストローク ${g(stroke)} mm が縮めたときのピン間 ${g(retracted)} mm より長いシリンダは` +
-        "ありません（ロッドが縮み切って本体に収まるので）。ピン間かストロークを見直してください。",
-    );
-  }
-  const found = pivotsFor(door, { retractedMm: retracted, strokeMm: stroke }, inputs.opening);
-  out.solutions = found;
-  if (!found.length) {
-    throw new InputError(
-      "このシリンダでは、閉と開の取付点にちょうど届く支点がありません" +
-        `（ストロークが取付点の動く距離 ${f(travelMm(door))} mm より長い、またはピン間が短すぎる）。`,
-    );
-  }
-  const ok = found.map((p) => buyable(analyse(door, p, inputs.opening), cylinder));
-  notes.push(
-    "支点の解：" +
-      found
-        .map((p, i) => `${i + 1} = (${f(p.xMm)}, ${f(p.yMm)}) ${ok[i] ? "使える" : "使えない"}`)
-        .join("、"),
-  );
-  const pick = Math.min(inputs.solution, found.length - 1);
-  return { pivot: found[pick], notes, retractedText };
+export function miniflexPivot(door, opening) {
+  const c = cg1(MINIFLEX600_EXAMPLE.bore);
+  const strokeMm = MINIFLEX600_EXAMPLE.strokeMm;
+  return pivotsFor(door, { retractedMm: c.retractedMm(strokeMm), strokeMm }, opening)[0] ?? null;
 }
 
 /**
@@ -297,11 +249,10 @@ function summaryOf(a, r) {
 /**
  * @param {Analysis} a
  * @param {StrokeRange} r
- * @param {Inputs} inputs
- * @param {string} retractedText
+ * @param {Hand} hand
  * @returns {string[]}
  */
-function describe(a, r, inputs, retractedText) {
+function describe(a, r, hand) {
   const out = [
     `支点 (${f(a.pivot.xMm)}, ${f(a.pivot.yMm)}) mm`,
     `ピン間：閉 ${f(a.closedMm)} mm ／ 開 ${f(a.openMm)} mm`,
@@ -319,12 +270,12 @@ function describe(a, r, inputs, retractedText) {
   }
   out.push(...describeStroke(a, r));
   const d = a.door;
-  let given = `入れた値：回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、`;
-  given +=
-    inputs.mode === "cylinder"
-      ? `縮めたときのピン間 ${retractedText} mm、ストローク ${inputs.stroke.trim()} mm`
-      : `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm`;
-  out.push("", given);
+  out.push(
+    "",
+    `入れた値：回転半径 r ${g(d.radiusMm)} mm、オフセット e ${g(d.offsetMm)} mm、開き角 θ ${g(d.openDeg)}°、` +
+      `支点 (${g(a.pivot.xMm)}, ${g(a.pivot.yMm)}) mm、` +
+      `蝶番が${hand === "right" ? "右（図は左右反転、x は閉じた扉の向き）" : "左"}`,
+  );
   return out;
 }
 
