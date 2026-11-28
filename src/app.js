@@ -60,8 +60,6 @@ const angleInput = $("#angle", HTMLInputElement);
 const angleLabel = $("#angle-label", HTMLElement);
 const resultEl = $("#result", HTMLElement);
 const rowsEl = $("#candidate-rows", HTMLElement);
-const detailsEl = $("#details", HTMLElement);
-const detailsButton = $("#details-button", HTMLButtonElement);
 
 /** @param {string} name */
 const field = (name) => {
@@ -150,7 +148,7 @@ function showResult(r) {
   });
 }
 
-/** 扉・向き・内径が変わったときだけ、配置の候補を解き直す。 @param {Inputs} inputs */
+/** 扉・向き・内径が変わったときだけ、配置とシリンダの候補を解き直す。 @param {Inputs} inputs */
 function refreshCandidates(inputs) {
   let door;
   try {
@@ -859,26 +857,6 @@ $("#fit", HTMLButtonElement).addEventListener("click", () => {
   view = null;
   draw();
 });
-
-detailsButton.addEventListener("click", () => {
-  const open = detailsEl.hidden;
-  detailsEl.hidden = !open;
-  detailsButton.textContent = open ? "計算の詳細を閉じる" : "計算の詳細を開く";
-  detailsButton.setAttribute("aria-expanded", String(open));
-});
-
-const TABS = [
-  ["#tab-result", "#result"],
-  ["#tab-candidates", "#candidates"],
-];
-for (const [tabId] of TABS) {
-  $(tabId, HTMLButtonElement).addEventListener("click", () => {
-    for (const [t, p] of TABS) {
-      $(t, HTMLButtonElement).setAttribute("aria-selected", String(t === tabId));
-      $(p, HTMLElement).hidden = t !== tabId;
-    }
-  });
-}
 
 rowsEl.addEventListener("click", (e) => {
   const tr = e.target instanceof Element ? e.target.closest("tr") : null;

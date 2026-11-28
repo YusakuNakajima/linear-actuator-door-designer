@@ -331,7 +331,7 @@ function describeStroke(a, r) {
   if (!standard) {
     out.push(
       `   この L には標準ストローク（${c.standardStrokesMm.join(", ")} mm）が付きません。` +
-        "標準にしたければ「配置の候補」から選ぶか、支点を動かしてください。",
+        "標準にしたければ「配置とシリンダの候補」から選ぶか、支点を動かしてください。",
     );
   }
   if (spare > 1) {

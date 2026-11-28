@@ -204,27 +204,22 @@ canvas {
   background: transparent;
 }
 
-#details {
+/* 図の下の別枠：配置とシリンダの候補（いつも出す）と、計算の詳細（デバッグ用、閉じて始める）。 */
+.panel {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
 }
 
-.tabs {
-  display: flex;
-  gap: 2px;
-  padding: 6px 6px 0;
-  border-bottom: 1px solid var(--line);
+.panel h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
 }
 
-.tabs button {
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-}
-
-.tabs button[aria-selected="true"] {
-  font-weight: 600;
-  border-color: var(--accent);
+#details summary {
+  padding: 8px 12px;
+  color: var(--muted);
+  cursor: pointer;
 }
 
 #result {

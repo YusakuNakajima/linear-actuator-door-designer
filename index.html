@@ -64,9 +64,6 @@
           <div class="bar">
             <span id="angle-label"></span>
             <span class="buttons">
-              <button type="button" id="details-button" aria-expanded="false" aria-controls="details">
-                計算の詳細を開く
-              </button>
               <button type="button" id="fit">全体を表示</button>
             </span>
           </div>
@@ -86,35 +83,32 @@
           </div>
         </div>
         <canvas id="plot" aria-label="開ける向きに効く腕の長さ"></canvas>
-        <section id="details" hidden>
-          <div class="tabs" role="tablist">
-            <button type="button" role="tab" id="tab-result" aria-selected="true" aria-controls="result">結果</button>
-            <button type="button" role="tab" id="tab-candidates" aria-selected="false" aria-controls="candidates">
-              配置の候補（CG1）
-            </button>
+        <section class="panel" id="candidates" aria-labelledby="candidates-title">
+          <h2 id="candidates-title">配置とシリンダの候補（CG1）</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>区分</th>
+                  <th>ストローク</th>
+                  <th></th>
+                  <th>使用率</th>
+                  <th>支点 x</th>
+                  <th>支点 y</th>
+                  <th>伝達角の最小</th>
+                  <th>首振り</th>
+                </tr>
+              </thead>
+              <tbody id="candidate-rows"></tbody>
+            </table>
           </div>
-          <pre id="result" role="tabpanel" aria-labelledby="tab-result"></pre>
-          <div id="candidates" role="tabpanel" aria-labelledby="tab-candidates" hidden>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>区分</th>
-                    <th>ストローク</th>
-                    <th></th>
-                    <th>使用率</th>
-                    <th>支点 x</th>
-                    <th>支点 y</th>
-                    <th>伝達角の最小</th>
-                    <th>首振り</th>
-                  </tr>
-                </thead>
-                <tbody id="candidate-rows"></tbody>
-              </table>
-            </div>
-            <p class="note" id="candidates-note"></p>
-          </div>
+          <p class="note" id="candidates-note"></p>
         </section>
+        <!-- 計算の詳細は確かめ（デバッグ）用。いつも閉じて始め、押すと開く。 -->
+        <details class="panel" id="details">
+          <summary>計算の詳細（デバッグ用）</summary>
+          <pre id="result"></pre>
+        </details>
       </section>
     </main>
     <footer>
