@@ -20,7 +20,7 @@
  * この前提は買いやすさのための仮定で、実際に買う型番（エアクッション形など）では寸法が
  * 違う。買う前にその型番のカタログで確かめる。
  *
- * inou_part_design/cg1.py の計算を移したもの。
+ * 以前の Python 版（inou_part_design/cg1.py、履歴に残る）の計算を移したもの。
  */
 
 import { analyse, attachment, distanceMm, pivotsFor } from "./mechanism.js";

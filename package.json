@@ -1,5 +1,5 @@
 {
-  "name": "door-cylinder",
+  "name": "linear-actuator-door-designer",
   "private": true,
   "description": "扉シリンダ設計（静的なウェブページ）。ビルドは無く、型の確かめとテストだけに使う。",
   "type": "module",

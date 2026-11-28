@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * 扉シリンダ設計のページ。入力を読み、report.js で計算し、canvas に描く。
- * inou_part_design/door_cylinder_gui.py（tkinter）をブラウザに移したもの。力の欄は除いた。
+ * 以前の tkinter 版（inou_part_design/door_cylinder_gui.py、履歴に残る）をブラウザに移したもの。力の欄は除いた。
  */
 
 import { CG1, buyable, layouts } from "./cg1.js";

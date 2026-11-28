@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * 入力（文字列のまま）から、図と結果の欄に出すものを作る。DOM は触らない。
- * inou_part_design/door_cylinder_gui.py の update・describe を移したもの（力の欄は除いた）。
+ * 以前の tkinter 版（inou_part_design/door_cylinder_gui.py、履歴に残る）の update・describe を移したもの（力の欄は除いた）。
  */
 
 import { ADJUST_MM, CATALOGUE, buyable, cg1, strokeRange } from "./cg1.js";

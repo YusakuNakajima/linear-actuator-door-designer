@@ -16,7 +16,7 @@
  * ここで出すのは幾何だけ。力・摩擦・慣性・速度・クッション・強度は見ていない。
  * 設計の補助であって、機構が動くことの確認ではない。
  *
- * inou_part_design/door_cylinder.py の計算を移したもの（力の計算は除いた）。
+ * 以前の Python 版（inou_part_design/door_cylinder.py、履歴に残る）の計算を移したもの（力の計算は除いた）。
  */
 
 /** @typedef {"extend" | "retract"} Opening シリンダが伸びて扉を開けるか、縮んで開けるか。 */
