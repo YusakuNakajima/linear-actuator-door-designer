@@ -128,3 +128,16 @@ export class View {
     return new View(scale, this.cxMm + before.xMm - after.xMm, this.cyMm + before.yMm - after.yMm, this.mirrored);
   }
 }
+
+/**
+ * グリッドの点がすべて描ける（数が maxPoints 以下になる）いちばん小さい倍率（1 mm あたりの px）。
+ * これより縮小すると点が多すぎて描かないので、「全体を表示」はこれより小さくしない。
+ * 端で1列・1行増える分を見込んで、少し大きめにする。
+ * @param {{ widthPx: number, heightPx: number, topPx: number }} box
+ * @param {number} pitchMm
+ * @param {number} maxPoints
+ */
+export function gridMinScale(box, pitchMm, maxPoints) {
+  const areaPx = Math.max(box.widthPx, 1) * Math.max(box.heightPx - box.topPx, 1);
+  return (1.15 * Math.sqrt(areaPx / maxPoints)) / pitchMm;
+}

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { BUTTON_ZOOM, MAX_EVENT_ZOOM, MAX_SCALE, View, wheelZoomFactor } from "../src/view.js";
+import { BUTTON_ZOOM, MAX_EVENT_ZOOM, MAX_SCALE, View, gridMinScale, wheelZoomFactor } from "../src/view.js";
 
 const BOX = { widthPx: 800, heightPx: 600, topPx: 100 };
 
@@ -92,3 +92,20 @@ test("a zoom button step and its inverse return to the same view", () => {
   // Zooming about the middle keeps the middle where it was.
   assert.deepEqual(v.zoomedAt(cx, cy, BUTTON_ZOOM, box).toWorld(cx, cy, box), v.toWorld(cx, cy, box));
 });
+
+test("at the grid's least scale every grid point fits under the limit", () => {
+  for (const [w, h, pitch] of [
+    [900, 640, 50],
+    [356, 589, 50],
+    [1200, 900, 10],
+    [900, 640, 200],
+  ]) {
+    const box = { widthPx: w, heightPx: h, topPx: 104 };
+    const scale = gridMinScale(box, pitch, 1600);
+    // The columns and rows drawGrid would count across the drawing, ends included.
+    const cols = Math.floor(w / (scale * pitch)) + 1;
+    const rows = Math.floor((h - 104) / (scale * pitch)) + 1;
+    assert.ok(cols * rows <= 1600, `${w}x${h} pitch ${pitch}: ${cols * rows}`);
+  }
+});
+
